@@ -1,5 +1,7 @@
 import { createSupabaseServerClient } from "./client";
 import type {
+  AuditLogRow,
+  ExpectationRow,
   Experiment,
   Measurement,
   Profile,
@@ -82,7 +84,9 @@ export async function getExperimentDetail(experimentId: string): Promise<{
   samples: Sample[];
   measurements: Measurement[];
   results: ResultRow[];
+  expectations: ExpectationRow[];
   profiles: Profile[];
+  auditLogs: AuditLogRow[];
 }> {
   const supabase = await createSupabaseServerClient();
 
@@ -100,36 +104,52 @@ export async function getExperimentDetail(experimentId: string): Promise<{
       samples: [],
       measurements: [],
       results: [],
+      expectations: [],
       profiles: [],
+      auditLogs: [],
     };
   }
 
-  const [projRes, sampRes, measRes, profRes] = await Promise.all([
-    supabase
-      .from("projects")
-      .select("id, name, description, created_by, created_at")
-      .eq("id", experiment.project_id)
-      .maybeSingle<Project>(),
-    supabase
-      .from("samples")
-      .select("id, experiment_id, label, vessel, sampled_at, extra")
-      .eq("experiment_id", experimentId)
-      .order("sampled_at", { ascending: true, nullsFirst: false })
-      .order("label", { ascending: true }),
-    supabase
-      .from("measurements")
-      .select("id, name, unit, aliases, contact_id, due_hours")
-      .order("name"),
-    supabase.from("profiles").select("id, name, role").order("name"),
-  ]);
+  const [projRes, sampRes, measRes, expctRes, profRes, auditRes] =
+    await Promise.all([
+      supabase
+        .from("projects")
+        .select("id, name, description, created_by, created_at")
+        .eq("id", experiment.project_id)
+        .maybeSingle<Project>(),
+      supabase
+        .from("samples")
+        .select("id, experiment_id, label, vessel, sampled_at, extra")
+        .eq("experiment_id", experimentId)
+        .order("sampled_at", { ascending: true, nullsFirst: false })
+        .order("label", { ascending: true }),
+      supabase
+        .from("measurements")
+        .select("id, name, unit, aliases, contact_id, due_hours")
+        .order("name"),
+      supabase
+        .from("expectations")
+        .select("id, experiment_id, sample_id, measurement_id, needed, contact_id")
+        .eq("experiment_id", experimentId),
+      supabase.from("profiles").select("id, name, role").order("name"),
+      supabase
+        .from("audit_log")
+        .select("id, table_name, record_id, old, new, user_id, at")
+        .order("at", { ascending: false })
+        .limit(150),
+    ]);
 
   if (projRes.error) throw projRes.error;
   if (sampRes.error) throw sampRes.error;
   if (measRes.error) throw measRes.error;
+  if (expctRes.error) throw expctRes.error;
   if (profRes.error) throw profRes.error;
+  if (auditRes.error) throw auditRes.error;
 
   const samples = (sampRes.data ?? []) as Sample[];
+  const expectations = (expctRes.data ?? []) as ExpectationRow[];
   const sampleIds = samples.map((s) => s.id);
+  const sampleIdSet = new Set(sampleIds);
 
   let results: ResultRow[] = [];
   if (sampleIds.length > 0) {
@@ -144,13 +164,38 @@ export async function getExperimentDetail(experimentId: string): Promise<{
     results = (resData ?? []) as ResultRow[];
   }
 
+  const relevantIds = new Set<string>([
+    experiment.id,
+    ...sampleIds,
+    ...expectations.map((e) => e.id),
+    ...results.map((r) => r.id),
+  ]);
+
+  const auditLogs = ((auditRes.data ?? []) as AuditLogRow[]).filter((row) => {
+    if (row.record_id && relevantIds.has(row.record_id)) return true;
+    const oldExp = row.old?.experiment_id;
+    const newExp = row.new?.experiment_id;
+    if (oldExp === experiment.id || newExp === experiment.id) return true;
+    const oldSamp = row.old?.sample_id;
+    const newSamp = row.new?.sample_id;
+    if (
+      (typeof oldSamp === "string" && sampleIdSet.has(oldSamp)) ||
+      (typeof newSamp === "string" && sampleIdSet.has(newSamp))
+    ) {
+      return true;
+    }
+    return false;
+  });
+
   return {
     experiment,
     project: projRes.data ?? null,
     samples,
     measurements: (measRes.data ?? []) as Measurement[],
     results,
+    expectations,
     profiles: (profRes.data ?? []) as Profile[],
+    auditLogs,
   };
 }
 

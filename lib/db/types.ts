@@ -66,3 +66,22 @@ export interface ResultRow {
   created_by: string | null;
   created_at: string;
 }
+
+export interface ExpectationRow {
+  id: string;
+  experiment_id: string;
+  sample_id: string | null;
+  measurement_id: string;
+  needed: boolean;
+  contact_id: string | null;
+}
+
+export interface AuditLogRow {
+  id: number;
+  table_name: string | null;
+  record_id: string | null;
+  old: Record<string, unknown> | null;
+  new: Record<string, unknown> | null;
+  user_id: string | null;
+  at: string;
+}

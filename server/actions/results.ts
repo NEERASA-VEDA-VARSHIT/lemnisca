@@ -102,3 +102,35 @@ export async function setPrimaryResult(input: {
   revalidatePath(`/experiments/${parsed.data.experimentId}`);
   return { ok: true };
 }
+
+export async function toggleFlagResult(input: {
+  experimentId: string;
+  resultId: string;
+  flagged: boolean;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireSession();
+  const parsed = z
+    .object({
+      experimentId: z.string().uuid(),
+      resultId: z.string().uuid(),
+      flagged: z.boolean(),
+    })
+    .safeParse(input);
+
+  if (!parsed.success) {
+    return { ok: false, error: "Invalid flag update" };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from("results")
+    .update({ flagged: parsed.data.flagged })
+    .eq("id", parsed.data.resultId);
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+
+  revalidatePath(`/experiments/${parsed.data.experimentId}`);
+  return { ok: true };
+}
