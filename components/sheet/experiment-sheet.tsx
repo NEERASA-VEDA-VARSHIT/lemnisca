@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ExperimentSheet, SheetCell } from "@/lib/domain/sheet";
 import { formatIst } from "@/lib/domain/time";
@@ -138,12 +139,22 @@ export function ExperimentSheetView({
                           <div className="flex items-center justify-between gap-2">
                             <StatusBadge status={cell.status} />
                             {primary ? (
-                              <span
-                                className="font-mono text-[10px] text-muted-foreground"
-                                title={`Result ID: ${primary.id}`}
-                              >
-                                #{primary.id.slice(0, 6)}
-                              </span>
+                              primary.upload_id ? (
+                                <Link
+                                  href={`/review/${primary.upload_id}`}
+                                  className="font-mono text-[10px] text-primary underline underline-offset-2"
+                                  title={`Source upload ${primary.upload_id}`}
+                                >
+                                  src
+                                </Link>
+                              ) : (
+                                <span
+                                  className="font-mono text-[10px] text-muted-foreground"
+                                  title={`Result ID: ${primary.id}`}
+                                >
+                                  #{primary.id.slice(0, 6)}
+                                </span>
+                              )
                             ) : null}
                           </div>
 

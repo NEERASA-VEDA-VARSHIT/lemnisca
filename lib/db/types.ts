@@ -1,6 +1,7 @@
 export type UserRole = "admin" | "member";
 
 export type UploadState =
+  | "uploading"
   | "stored"
   | "reading"
   | "needs_review"
@@ -84,4 +85,62 @@ export interface AuditLogRow {
   new: Record<string, unknown> | null;
   user_id: string | null;
   at: string;
+}
+
+export interface UploadRow {
+  id: string;
+  experiment_id: string;
+  path: string;
+  filename: string;
+  mime: string | null;
+  sha256: string | null;
+  size_bytes: number | null;
+  uploader_id: string | null;
+  state: UploadState;
+  error: string | null;
+  created_at: string;
+}
+
+export interface SuggestionItemPayload {
+  rowIndex: number;
+  sourceLocation: string;
+  extractedSampleLabel: string | null;
+  extractedMeasurement: string | null;
+  rawValue: number | null;
+  valueText: string | null;
+  dilution: number;
+  unit: string | null;
+  note: string | null;
+  proposedSampleId: string | null;
+  proposedMeasurementId: string | null;
+  warnings: string[];
+  decision: "confirm" | "skip";
+}
+
+export interface SuggestionPayload {
+  kind: "table" | "arw_signal" | "manual_only";
+  parser: string;
+  sheetNames?: string[];
+  selectedSheet?: string;
+  headers?: string[];
+  previewRows?: string[][];
+  mapping?: {
+    sampleCol: number;
+    measurementCol: number;
+    valueCol: number;
+    dilutionCol: number | null;
+    unitCol: number | null;
+    noteCol: number | null;
+  };
+  arwMeta?: Record<string, string>;
+  note?: string;
+  items: SuggestionItemPayload[];
+}
+
+export interface SuggestionRow {
+  id: string;
+  upload_id: string;
+  payload: SuggestionPayload;
+  model: string | null;
+  created_at: string;
 }

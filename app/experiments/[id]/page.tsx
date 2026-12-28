@@ -9,6 +9,7 @@ import { AddSamplesPanel } from "@/components/experiments/samples-panel";
 import { AuditHistory } from "@/components/sheet/audit-history";
 import { ExpectationDialog } from "@/components/sheet/expectation-dialog";
 import { ExperimentSheetView } from "@/components/sheet/experiment-sheet";
+import { UploadList } from "@/components/upload/upload-list";
 
 export default async function ExperimentDetailPage({
   params,
@@ -26,6 +27,7 @@ export default async function ExperimentDetailPage({
     measurements,
     results,
     expectations,
+    uploads,
     profiles,
     auditLogs,
   } = await getExperimentDetail(id);
@@ -72,14 +74,28 @@ export default async function ExperimentDetailPage({
             {formatIst(experiment.created_at)}
           </p>
         </div>
-        <Button asChild>
-          <Link href={`/experiments/${experiment.id}/upload`}>
-            Manual / Paste Entry
-          </Link>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button asChild variant="outline">
+            <a href={`/api/experiments/${experiment.id}/export?format=xlsx`}>
+              Export .xlsx
+            </a>
+          </Button>
+          <Button asChild variant="outline">
+            <a href={`/api/experiments/${experiment.id}/export?format=csv`}>
+              Export CSV
+            </a>
+          </Button>
+          <Button asChild>
+            <Link href={`/experiments/${experiment.id}/upload`}>
+              Upload / Enter Results
+            </Link>
+          </Button>
+        </div>
       </header>
 
       <ExperimentSheetView experimentId={experiment.id} sheet={sheet} />
+
+      <UploadList uploads={uploads} />
 
       <ExpectationDialog
         experimentId={experiment.id}

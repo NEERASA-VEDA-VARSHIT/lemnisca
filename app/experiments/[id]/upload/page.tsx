@@ -2,7 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentProfile, getExperimentDetail } from "@/lib/db/queries";
 import { Badge } from "@/components/ui/badge";
+import { FileUploadPanel } from "@/components/upload/file-upload-panel";
 import { ManualAndPasteEntry } from "@/components/upload/manual-and-paste-entry";
+import { UploadList } from "@/components/upload/upload-list";
 
 export default async function ExperimentUploadPage({
   params,
@@ -13,7 +15,8 @@ export default async function ExperimentUploadPage({
   if (!session) redirect("/login");
 
   const { id } = await params;
-  const { experiment, samples, measurements } = await getExperimentDetail(id);
+  const { experiment, samples, measurements, uploads } =
+    await getExperimentDetail(id);
   if (!experiment) notFound();
 
   return (
@@ -28,13 +31,17 @@ export default async function ExperimentUploadPage({
         <div className="mt-1 flex items-center gap-2">
           <Badge variant="outline">{experiment.code}</Badge>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Enter results — {experiment.name}
+            Upload &amp; enter results — {experiment.name}
           </h1>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Manual and pasted spreadsheet entry work offline from AI. File uploads arrive in Phase 4.
+          Upload files directly to private Storage (5 MB max) or enter values manually/by paste.
         </p>
       </header>
+
+      <FileUploadPanel experimentId={experiment.id} />
+
+      <UploadList uploads={uploads} />
 
       <ManualAndPasteEntry
         experimentId={experiment.id}
