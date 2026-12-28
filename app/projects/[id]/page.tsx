@@ -1,17 +1,12 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { getCurrentProfile, getProjectDetail } from "@/lib/db/queries";
 import { formatIst } from "@/lib/domain/time";
 import { AppShell } from "@/components/layout/app-shell";
 import { CreateExperimentForm } from "@/components/projects/create-experiment-form";
+import { ExperimentsBrowser } from "@/components/projects/experiments-browser";
 import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 
 export default async function ProjectDetailPage({
   params,
@@ -22,11 +17,15 @@ export default async function ProjectDetailPage({
   if (!session) redirect("/login");
 
   const { id } = await params;
-  const { project, experiments, profiles } = await getProjectDetail(id);
+  const { project, experiments, profiles, statsByExperiment } =
+    await getProjectDetail(id);
   if (!project) notFound();
 
   const userName = session.profile?.name ?? session.email ?? session.userId;
   const userRole = session.profile?.role ?? "member";
+  const creatorName = project.created_by
+    ? profiles.find((p) => p.id === project.created_by)?.name ?? null
+    : null;
 
   return (
     <AppShell
@@ -40,58 +39,46 @@ export default async function ProjectDetailPage({
       ]}
     >
       <div className="space-y-6">
-        <header className="border-b pb-4">
-          <h1 className="text-2xl font-semibold tracking-tight">
-            {project.name}
-          </h1>
-          {project.description ? (
-            <p className="mt-1 text-sm text-muted-foreground">{project.description}</p>
-          ) : null}
+        <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
+          <div className="space-y-1.5">
+            <Link
+              href="/projects"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>All projects</span>
+            </Link>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-semibold tracking-tight">
+                {project.name}
+              </h1>
+              <Badge variant="secondary" className="tabular-nums">
+                {experiments.length} experiment{experiments.length === 1 ? "" : "s"}
+              </Badge>
+            </div>
+            {project.description ? (
+              <p className="max-w-2xl text-sm text-muted-foreground">
+                {project.description}
+              </p>
+            ) : null}
+            <p className="text-xs tabular-nums text-muted-foreground">
+              {creatorName ? `Created by ${creatorName} · ` : "Created "}
+              {formatIst(project.created_at)}
+            </p>
+          </div>
+
+          <CreateExperimentForm
+            projectId={project.id}
+            profiles={profiles}
+            currentUserId={session.userId}
+          />
         </header>
 
-        <CreateExperimentForm
-          projectId={project.id}
+        <ExperimentsBrowser
+          experiments={experiments}
           profiles={profiles}
-          currentUserId={session.userId}
+          statsByExperiment={statsByExperiment}
         />
-
-        {experiments.length === 0 ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>No experiments yet</CardTitle>
-              <CardDescription>Create an experiment above.</CardDescription>
-            </CardHeader>
-          </Card>
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {experiments.map((exp) => {
-              const owner = profiles.find((p) => p.id === exp.owner_id);
-              return (
-                <Link key={exp.id} href={`/experiments/${exp.id}`}>
-                  <Card className="h-full transition-colors hover:bg-muted/40">
-                    <CardHeader>
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge variant="outline">{exp.code}</Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {formatIst(exp.created_at)}
-                        </span>
-                      </div>
-                      <CardTitle className="pt-1">{exp.name}</CardTitle>
-                      {exp.human_summary ? (
-                        <CardDescription>{exp.human_summary}</CardDescription>
-                      ) : null}
-                    </CardHeader>
-                    <CardContent>
-                      <span className="text-xs text-muted-foreground">
-                        Owner: {owner?.name ?? "Unassigned"}
-                      </span>
-                    </CardContent>
-                  </Card>
-                </Link>
-              );
-            })}
-          </div>
-        )}
       </div>
     </AppShell>
   );

@@ -38,7 +38,7 @@
   --secondary-foreground: #0f172a;
   --muted: #f1f5f9;
   --muted-foreground: #475569;
-  --accent: #e6f4f1;
+  --accent: #ecfdf5;
   --accent-foreground: #0f766e;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
@@ -46,7 +46,7 @@
   --input: #cbd5e1;
   --ring: #0f766e;
 
-  /* Semantic lab status & feedback tokens (used across Stage 1–4) */
+  /* Semantic lab status & feedback tokens */
   --status-done-bg: #ecfdf5;
   --status-done-fg: #065f46;
   --status-done-border: #a7f3d0;
@@ -81,49 +81,49 @@
 
 .dark {
   color-scheme: dark;
-  --background: #0b1117;
+  --background: #090d12;
   --foreground: #f1f5f9;
-  --card: #111827;
+  --card: #11161d;
   --card-foreground: #f1f5f9;
-  --primary: #14b8a6;
-  --primary-foreground: #042f2e;
-  --secondary: #1e293b;
-  --secondary-foreground: #f1f5f9;
-  --muted: #182232;
+  --primary: #0d9488;
+  --primary-foreground: #ffffff;
+  --secondary: #1b222c;
+  --secondary-foreground: #e2e8f0;
+  --muted: #171e28;
   --muted-foreground: #94a3b8;
-  --accent: #133133;
+  --accent: #132a29;
   --accent-foreground: #5eead4;
   --destructive: #ef4444;
   --destructive-foreground: #ffffff;
-  --border: #243044;
-  --input: #334155;
+  --border: #252f3d;
+  --input: #313e50;
   --ring: #2dd4bf;
 
   /* Semantic lab status & feedback tokens (dark) */
-  --status-done-bg: #062e26;
+  --status-done-bg: #072c24;
   --status-done-fg: #6ee7b7;
   --status-done-border: #065f46;
-  --status-pending-bg: #2e2007;
+  --status-pending-bg: #2c1e07;
   --status-pending-fg: #fcd34d;
   --status-pending-border: #78350f;
-  --status-missing-bg: #351014;
+  --status-missing-bg: #331015;
   --status-missing-fg: #fca5a5;
   --status-missing-border: #7f1d1d;
-  --status-flagged-bg: #341809;
+  --status-flagged-bg: #311708;
   --status-flagged-fg: #fdba74;
   --status-flagged-border: #7c2d12;
-  --status-neutral-bg: #1e293b;
+  --status-neutral-bg: #1b222c;
   --status-neutral-fg: #cbd5e1;
   --status-neutral-border: #334155;
-  --status-info-bg: #0f2447;
+  --status-info-bg: #102340;
   --status-info-fg: #93c5fd;
   --status-info-border: #1e3a8a;
 
   /* Chart tokens (dark) */
-  --chart-grid: #243044;
+  --chart-grid: #252f3d;
   --chart-axis: #94a3b8;
-  --chart-tooltip-bg: #111827;
-  --chart-tooltip-border: #334155;
+  --chart-tooltip-bg: #11161d;
+  --chart-tooltip-border: #313e50;
   --chart-1: #2dd4bf;
   --chart-2: #60a5fa;
   --chart-3: #fbbf24;

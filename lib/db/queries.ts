@@ -52,10 +52,54 @@ export async function listProjects(): Promise<Project[]> {
   return (data ?? []) as Project[];
 }
 
+export async function listProjectsWithCounts(): Promise<{
+  projects: Project[];
+  experimentCountByProject: Record<string, number>;
+  profileNameById: Record<string, string>;
+}> {
+  const supabase = await createSupabaseServerClient();
+  const [projRes, expRes, profRes] = await Promise.all([
+    supabase
+      .from("projects")
+      .select("id, name, description, created_by, created_at")
+      .order("created_at", { ascending: false }),
+    supabase.from("experiments").select("id, project_id"),
+    supabase.from("profiles").select("id, name"),
+  ]);
+
+  if (projRes.error) throw projRes.error;
+  if (expRes.error) throw expRes.error;
+  if (profRes.error) throw profRes.error;
+
+  const experimentCountByProject: Record<string, number> = {};
+  for (const e of expRes.data ?? []) {
+    experimentCountByProject[e.project_id] =
+      (experimentCountByProject[e.project_id] ?? 0) + 1;
+  }
+
+  const profileNameById: Record<string, string> = {};
+  for (const p of profRes.data ?? []) {
+    profileNameById[p.id] = p.name;
+  }
+
+  return {
+    projects: (projRes.data ?? []) as Project[],
+    experimentCountByProject,
+    profileNameById,
+  };
+}
+
+export interface ExperimentStats {
+  sampleCount: number;
+  uploadCount: number;
+  pendingReviewCount: number;
+}
+
 export async function getProjectDetail(projectId: string): Promise<{
   project: Project | null;
   experiments: Experiment[];
   profiles: Profile[];
+  statsByExperiment: Record<string, ExperimentStats>;
 }> {
   const supabase = await createSupabaseServerClient();
 
@@ -77,10 +121,45 @@ export async function getProjectDetail(projectId: string): Promise<{
   if (expRes.error) throw expRes.error;
   if (profRes.error) throw profRes.error;
 
+  const experiments = (expRes.data ?? []) as Experiment[];
+  const statsByExperiment: Record<string, ExperimentStats> = {};
+  for (const exp of experiments) {
+    statsByExperiment[exp.id] = {
+      sampleCount: 0,
+      uploadCount: 0,
+      pendingReviewCount: 0,
+    };
+  }
+
+  const expIds = experiments.map((e) => e.id);
+  if (expIds.length > 0) {
+    const [sampRes, upRes] = await Promise.all([
+      supabase.from("samples").select("id, experiment_id").in("experiment_id", expIds),
+      supabase.from("uploads").select("id, experiment_id, state").in("experiment_id", expIds),
+    ]);
+    if (sampRes.error) throw sampRes.error;
+    if (upRes.error) throw upRes.error;
+
+    for (const s of sampRes.data ?? []) {
+      const stat = statsByExperiment[s.experiment_id];
+      if (stat) stat.sampleCount += 1;
+    }
+    for (const u of upRes.data ?? []) {
+      const stat = statsByExperiment[u.experiment_id];
+      if (stat) {
+        stat.uploadCount += 1;
+        if (u.state === "needs_review" || u.state === "failed" || u.state === "unsorted") {
+          stat.pendingReviewCount += 1;
+        }
+      }
+    }
+  }
+
   return {
     project: projRes.data ?? null,
-    experiments: (expRes.data ?? []) as Experiment[],
+    experiments,
     profiles: (profRes.data ?? []) as Profile[],
+    statsByExperiment,
   };
 }
 
