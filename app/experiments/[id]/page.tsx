@@ -5,9 +5,11 @@ import { buildSheet } from "@/lib/domain/sheet";
 import { formatIst } from "@/lib/domain/time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ExperimentChart } from "@/components/chart/experiment-chart";
 import { AddSamplesPanel } from "@/components/experiments/samples-panel";
 import { AuditHistory } from "@/components/sheet/audit-history";
 import { ExpectationDialog } from "@/components/sheet/expectation-dialog";
+import { ExperimentComments } from "@/components/sheet/experiment-comments";
 import { ExperimentOverview } from "@/components/sheet/experiment-overview";
 import { ExperimentSheetView } from "@/components/sheet/experiment-sheet";
 import { UploadList } from "@/components/upload/upload-list";
@@ -29,6 +31,7 @@ export default async function ExperimentDetailPage({
     results,
     expectations,
     uploads,
+    comments,
     latestSummary,
     profiles,
     auditLogs,
@@ -108,6 +111,23 @@ export default async function ExperimentDetailPage({
       />
 
       <ExperimentSheetView experimentId={experiment.id} sheet={sheet} />
+
+      <ExperimentChart
+        samples={samples}
+        measurements={measurements}
+        results={results}
+      />
+
+      <ExperimentComments
+        experimentId={experiment.id}
+        comments={comments}
+        profiles={profiles}
+        results={results}
+        samples={samples}
+        measurements={measurements}
+        currentUserId={session.userId}
+        isAdmin={session.profile?.role === "admin"}
+      />
 
       <UploadList uploads={uploads} />
 

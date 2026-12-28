@@ -234,12 +234,21 @@ export async function getExperimentDetail(experimentId: string): Promise<{
     }
   }
 
+  const comments = (commentRes.data ?? []) as Array<{
+    id: string;
+    result_id: string | null;
+    author_id: string | null;
+    body: string;
+    created_at: string;
+  }>;
+
   const relevantIds = new Set<string>([
     experiment.id,
     ...sampleIds,
     ...expectations.map((e) => e.id),
     ...uploadIds,
     ...results.map((r) => r.id),
+    ...comments.map((c) => c.id),
   ]);
 
   const auditLogs = ((auditRes.data ?? []) as AuditLogRow[]).filter((row) => {
@@ -267,13 +276,7 @@ export async function getExperimentDetail(experimentId: string): Promise<{
     expectations,
     uploads,
     suggestionsByUploadId,
-    comments: (commentRes.data ?? []) as Array<{
-      id: string;
-      result_id: string | null;
-      author_id: string | null;
-      body: string;
-      created_at: string;
-    }>,
+    comments,
     latestSummary: sumRes.data ?? null,
     profiles: (profRes.data ?? []) as Profile[],
     auditLogs,

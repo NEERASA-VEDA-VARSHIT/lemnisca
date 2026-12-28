@@ -170,7 +170,8 @@ AI timeout or quota: keep the file, show retry and manual entry. Parser error: s
 3. Sheet, statuses, contacts, audit. Check: unit tests pass for status, order, contact, "4.1" vs "4.10".
 4. Uploads, parsers, export. Check: the original downloads unchanged.
 5. AI extraction and review. Check: with AI_ENABLED=false manual entry works; errors can be retried.
-6. Chart, comments, AI summary, deploy, demo script.
+6. Chart, comments, deploy, demo script.
+7. UI/UX redesign, design system, light/dark themes, responsive & accessibility polish.
 
 ## 14. How to work
 Plan each phase before coding, keep it simple, test the rules, commit after each phase, and ask before adding a dependency or changing the schema.
