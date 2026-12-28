@@ -1,4 +1,7 @@
+import { isAiEnabled, type AiProvider } from "@/lib/ai/client";
+import { extractFromUpload } from "@/lib/ai/extract";
 import type {
+  Experiment,
   Measurement,
   Sample,
   SuggestionItemPayload,
@@ -62,8 +65,10 @@ export function inferColumnMapping(headers: string[]): ColumnMapping {
 
   return {
     sampleCol: sampleIdx >= 0 ? sampleIdx : 0,
-    measurementCol: measIdx >= 0 ? measIdx : Math.min(1, Math.max(0, headers.length - 1)),
-    valueCol: valIdx >= 0 ? valIdx : Math.min(2, Math.max(0, headers.length - 1)),
+    measurementCol:
+      measIdx >= 0 ? measIdx : Math.min(1, Math.max(0, headers.length - 1)),
+    valueCol:
+      valIdx >= 0 ? valIdx : Math.min(2, Math.max(0, headers.length - 1)),
     dilutionCol: dilIdx >= 0 ? dilIdx : null,
     unitCol: unitIdx >= 0 ? unitIdx : null,
     noteCol: noteIdx >= 0 ? noteIdx : null,
@@ -172,14 +177,33 @@ export function buildSuggestionsFromTable(input: {
   return { mapping, items };
 }
 
+const AI_READABLE_EXTENSIONS = new Set([".pdf", ".png", ".jpg", ".jpeg"]);
+
+function defaultMimeForExt(ext: string): string {
+  switch (ext) {
+    case ".pdf":
+      return "application/pdf";
+    case ".png":
+      return "image/png";
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg";
+    default:
+      return "application/octet-stream";
+  }
+}
+
 export async function parseUploadToSuggestionPayload(input: {
   filename: string;
+  mime?: string | null;
   bytes: Uint8Array;
-  samples: Pick<Sample, "id" | "label">[];
+  samples: Sample[];
   measurements: Measurement[];
+  experiment?: Pick<Experiment, "code" | "name" | "human_summary">;
   requestedSheet?: string;
   mappingOverride?: ColumnMapping;
-}): Promise<{ payload: SuggestionPayload; parseError: string | null }> {
+  aiProvider?: AiProvider;
+}): Promise<{ payload: SuggestionPayload; model: string | null; parseError: string | null }> {
   const ext = getExtension(input.filename);
 
   try {
@@ -204,6 +228,7 @@ export async function parseUploadToSuggestionPayload(input: {
           mapping,
           items,
         },
+        model: null,
         parseError: null,
       };
     }
@@ -230,6 +255,7 @@ export async function parseUploadToSuggestionPayload(input: {
           mapping,
           items,
         },
+        model: null,
         parseError: null,
       };
     }
@@ -244,6 +270,43 @@ export async function parseUploadToSuggestionPayload(input: {
           note: `Waters Empower ARW raw chromatogram (${summary.dataPointCount} signal points). Concentrations are not auto-calculated; enter confirmed values manually.`,
           items: [],
         },
+        model: null,
+        parseError: null,
+      };
+    }
+
+    if (AI_READABLE_EXTENSIONS.has(ext)) {
+      const aiActive = input.aiProvider ? input.aiProvider.isEnabled() : isAiEnabled();
+      if (!aiActive) {
+        return {
+          payload: {
+            kind: "manual_only",
+            parser: "ai-disabled",
+            note: "AI extraction is disabled (AI_ENABLED=false). Original file is preserved; download or view it and enter results manually.",
+            items: [],
+          },
+          model: null,
+          parseError: null,
+        };
+      }
+
+      const aiRes = await extractFromUpload({
+        experiment: input.experiment ?? {
+          code: "EXP",
+          name: "Experiment",
+          human_summary: null,
+        },
+        filename: input.filename,
+        mime: input.mime || defaultMimeForExt(ext),
+        bytes: input.bytes,
+        samples: input.samples,
+        measurements: input.measurements,
+        provider: input.aiProvider,
+      });
+
+      return {
+        payload: aiRes.payload,
+        model: aiRes.model,
         parseError: null,
       };
     }
@@ -252,9 +315,10 @@ export async function parseUploadToSuggestionPayload(input: {
       payload: {
         kind: "manual_only",
         parser: "none",
-        note: `Original ${ext || "file"} stored. Use manual entry or AI extraction (Phase 5) to record values.`,
+        note: `Original ${ext || "file"} stored. Use manual entry to record values.`,
         items: [],
       },
+      model: null,
       parseError: null,
     };
   } catch (err) {
@@ -263,9 +327,10 @@ export async function parseUploadToSuggestionPayload(input: {
       payload: {
         kind: "manual_only",
         parser: ext || "unknown",
-        note: `Could not auto-parse file: ${message}. Original is preserved for download and manual entry.`,
+        note: `Could not auto-extract file: ${message}. Original is preserved for download, retry, and manual entry.`,
         items: [],
       },
+      model: null,
       parseError: message,
     };
   }

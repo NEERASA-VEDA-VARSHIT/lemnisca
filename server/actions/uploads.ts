@@ -7,7 +7,7 @@ import {
   createSupabaseAdminClient,
   createSupabaseServerClient,
 } from "@/lib/db/client";
-import type { Measurement, Sample, UploadRow } from "@/lib/db/types";
+import type { Experiment, Measurement, Sample, UploadRow } from "@/lib/db/types";
 import { finalValue } from "@/lib/domain/dilution";
 import {
   parseUploadToSuggestionPayload,
@@ -143,24 +143,32 @@ async function runParseAndSaveSuggestion(input: {
 }) {
   const admin = createSupabaseAdminClient();
 
-  const [sampRes, measRes] = await Promise.all([
+  const [expRes, sampRes, measRes] = await Promise.all([
+    admin
+      .from("experiments")
+      .select("code, name, human_summary")
+      .eq("id", input.upload.experiment_id)
+      .single<Pick<Experiment, "code" | "name" | "human_summary">>(),
     admin
       .from("samples")
-      .select("id, label")
+      .select("id, experiment_id, label, vessel, sampled_at, extra")
       .eq("experiment_id", input.upload.experiment_id)
-      .returns<Pick<Sample, "id" | "label">[]>(),
+      .returns<Sample[]>(),
     admin
       .from("measurements")
       .select("id, name, unit, aliases, contact_id, due_hours")
       .returns<Measurement[]>(),
   ]);
 
+  if (expRes.error) throw expRes.error;
   if (sampRes.error) throw sampRes.error;
   if (measRes.error) throw measRes.error;
 
-  const { payload, parseError } = await parseUploadToSuggestionPayload({
+  const { payload, model, parseError } = await parseUploadToSuggestionPayload({
     filename: input.upload.filename,
+    mime: input.upload.mime,
     bytes: input.bytes,
+    experiment: expRes.data,
     samples: sampRes.data ?? [],
     measurements: measRes.data ?? [],
     requestedSheet: input.requestedSheet,
@@ -172,7 +180,7 @@ async function runParseAndSaveSuggestion(input: {
   const { error: sugErr } = await admin.from("suggestions").insert({
     upload_id: input.upload.id,
     payload,
-    model: null,
+    model,
   });
   if (sugErr) throw sugErr;
 
@@ -362,6 +370,55 @@ export async function reparseUpload(input: {
 
   revalidatePath(`/review/${upload.id}`);
   return { ok: true };
+}
+
+export async function retryAiExtraction(input: {
+  uploadId: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireSession();
+  const parsed = z.object({ uploadId: z.string().uuid() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Invalid upload ID" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: upload } = await supabase
+    .from("uploads")
+    .select("*")
+    .eq("id", parsed.data.uploadId)
+    .maybeSingle<UploadRow>();
+
+  if (!upload) return { ok: false, error: "Upload not found." };
+  if (upload.state === "confirmed") {
+    return { ok: false, error: "Confirmed uploads cannot be re-extracted." };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: claimed } = await admin
+    .from("uploads")
+    .update({ state: "reading", error: null })
+    .eq("id", upload.id)
+    .in("state", ["stored", "needs_review", "failed", "unsorted"])
+    .select("*")
+    .maybeSingle<UploadRow>();
+
+  if (!claimed) {
+    return { ok: false, error: "Extraction is already running or upload not ready." };
+  }
+
+  try {
+    const bytes = await supabaseStorage.downloadBytes(claimed.path);
+    const { parseError } = await runParseAndSaveSuggestion({ upload: claimed, bytes });
+    revalidatePath(`/experiments/${claimed.experiment_id}`);
+    revalidatePath(`/review/${claimed.id}`);
+    return parseError ? { ok: false, error: parseError } : { ok: true };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "AI extraction retry failed.";
+    await admin
+      .from("uploads")
+      .update({ state: "needs_review", error: message })
+      .eq("id", claimed.id);
+    revalidatePath(`/review/${claimed.id}`);
+    return { ok: false, error: message };
+  }
 }
 
 export async function markUploadUnsorted(input: {

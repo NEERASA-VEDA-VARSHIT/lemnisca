@@ -167,7 +167,7 @@ describe("Phase 2 live RLS, signup, and primary-result checks", () => {
         .select("id");
       expect(delSamp ?? []).toEqual([]);
     },
-    20000
+    45000
   );
 
   it(
@@ -276,6 +276,6 @@ describe("Phase 2 live RLS, signup, and primary-result checks", () => {
         .delete()
         .in("id", [firstRows[0].id, secondRows[0].id]);
     },
-    20000
+    45000
   );
 });

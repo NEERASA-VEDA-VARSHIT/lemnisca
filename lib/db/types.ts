@@ -111,6 +111,9 @@ export interface SuggestionItemPayload {
   dilution: number;
   unit: string | null;
   note: string | null;
+  evidence?: string | null;
+  confidence?: number;
+  matched?: boolean;
   proposedSampleId: string | null;
   proposedMeasurementId: string | null;
   warnings: string[];
@@ -118,8 +121,11 @@ export interface SuggestionItemPayload {
 }
 
 export interface SuggestionPayload {
-  kind: "table" | "arw_signal" | "manual_only";
+  kind: "table" | "arw_signal" | "manual_only" | "ai_extracted";
   parser: string;
+  promptVersion?: string;
+  documentSummary?: string;
+  unresolvedQuestions?: string[];
   sheetNames?: string[];
   selectedSheet?: string;
   headers?: string[];
@@ -142,5 +148,14 @@ export interface SuggestionRow {
   upload_id: string;
   payload: SuggestionPayload;
   model: string | null;
+  created_at: string;
+}
+
+export interface SummaryRow {
+  id: string;
+  experiment_id: string;
+  sentences: import("@/lib/ai/schemas").StoredOverviewPayload;
+  model: string | null;
+  stale: boolean;
   created_at: string;
 }

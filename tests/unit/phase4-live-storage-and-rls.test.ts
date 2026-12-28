@@ -237,6 +237,6 @@ describe("Phase 4 live upload security, byte-for-byte download, idempotency, and
         }
       }
     },
-    30000
+    60000
   );
 });

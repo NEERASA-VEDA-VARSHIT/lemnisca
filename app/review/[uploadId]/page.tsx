@@ -21,6 +21,8 @@ export default async function ReviewUploadPage({
     suggestion,
     confirmedResults,
     duplicateUploads,
+    previewUrl,
+    aiEnabled,
   } = await getUploadReviewData(uploadId);
 
   if (!upload) notFound();
@@ -49,6 +51,8 @@ export default async function ReviewUploadPage({
         suggestion={suggestion}
         confirmedResults={confirmedResults}
         duplicateUploads={duplicateUploads}
+        previewUrl={previewUrl}
+        aiEnabled={aiEnabled}
       />
     </main>
   );

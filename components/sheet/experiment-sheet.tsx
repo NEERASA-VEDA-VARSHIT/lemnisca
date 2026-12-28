@@ -70,7 +70,7 @@ export function ExperimentSheetView({
   }
 
   return (
-    <Card>
+    <Card id="experiment-sheet">
       <CardHeader className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -117,7 +117,11 @@ export function ExperimentSheetView({
             </TableHeader>
             <TableBody>
               {sheet.rows.map((row) => (
-                <TableRow key={row.sample.id}>
+                <TableRow
+                  key={row.sample.id}
+                  id={`sample-${row.sample.id}`}
+                  className="target:bg-amber-50/70"
+                >
                   <TableCell className="font-mono font-medium">
                     {row.sample.label}
                   </TableCell>
@@ -134,7 +138,11 @@ export function ExperimentSheetView({
                     const isExpanded = expandedCellKey === cellKey;
 
                     return (
-                      <TableCell key={m.id} className="min-w-36 align-top">
+                      <TableCell
+                        key={m.id}
+                        id={`cell-${row.sample.id}-${m.id}`}
+                        className="min-w-36 align-top target:bg-amber-50/80 target:ring-2 target:ring-amber-400"
+                      >
                         <div className="space-y-1">
                           <div className="flex items-center justify-between gap-2">
                             <StatusBadge status={cell.status} />

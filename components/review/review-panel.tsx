@@ -19,6 +19,7 @@ import {
   getOriginalDownloadUrl,
   markUploadUnsorted,
   reparseUpload,
+  retryAiExtraction,
 } from "@/server/actions/uploads";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -55,6 +56,8 @@ export function ReviewPanel({
   suggestion,
   confirmedResults,
   duplicateUploads,
+  previewUrl,
+  aiEnabled,
 }: {
   upload: UploadRow;
   samples: Sample[];
@@ -62,6 +65,8 @@ export function ReviewPanel({
   suggestion: SuggestionRow | null;
   confirmedResults: ResultRow[];
   duplicateUploads: UploadRow[];
+  previewUrl?: string | null;
+  aiEnabled?: boolean;
 }) {
   const router = useRouter();
   const payload = suggestion?.payload ?? null;
@@ -133,6 +138,23 @@ export function ReviewPanel({
     try {
       const res = await finalizeUpload({ uploadId: upload.id });
       if (!res.ok) setError(res.error ?? "Retry failed");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRetryAi() {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const res = await retryAiExtraction({ uploadId: upload.id });
+      if (!res.ok) {
+        setError(res.error ?? "AI extraction failed");
+      } else {
+        setMessage("AI extraction refreshed from original file.");
+      }
       router.refresh();
     } finally {
       setBusy(false);
@@ -288,6 +310,26 @@ export function ReviewPanel({
                   Retry finalization
                 </Button>
               ) : null}
+              {!isConfirmed &&
+              upload.state !== "uploading" &&
+              /\.(pdf|png|jpe?g)$/i.test(upload.filename) ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={busy || !aiEnabled}
+                  onClick={handleRetryAi}
+                  title={
+                    aiEnabled
+                      ? "Run or retry AI extraction on this document"
+                      : "AI_ENABLED=false"
+                  }
+                >
+                  {suggestion?.payload.kind === "ai_extracted"
+                    ? "Retry AI extraction"
+                    : "Run AI extraction"}
+                </Button>
+              ) : null}
               {!isConfirmed && upload.state !== "unsorted" ? (
                 <Button
                   type="button"
@@ -317,6 +359,47 @@ export function ReviewPanel({
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
+            {payload?.documentSummary ? (
+              <div className="space-y-2 rounded border bg-muted/30 p-3 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="secondary">AI draft</Badge>
+                  {suggestion?.model ? (
+                    <span className="text-xs text-muted-foreground">
+                      {suggestion.model}
+                      {payload.promptVersion ? ` · ${payload.promptVersion}` : ""}
+                    </span>
+                  ) : null}
+                </div>
+                <p>{payload.documentSummary}</p>
+                {payload.unresolvedQuestions && payload.unresolvedQuestions.length > 0 ? (
+                  <ul className="list-disc pl-5 text-xs text-amber-900">
+                    {payload.unresolvedQuestions.map((q, idx) => (
+                      <li key={idx}>{q}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ) : null}
+
+            {previewUrl ? (
+              <div className="overflow-hidden rounded border bg-muted/20">
+                {/\.pdf$/i.test(upload.filename) ? (
+                  <iframe
+                    src={previewUrl}
+                    title={`Preview of ${upload.filename}`}
+                    className="h-96 w-full"
+                  />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={previewUrl}
+                    alt={upload.filename}
+                    className="max-h-96 w-full object-contain"
+                  />
+                )}
+              </div>
+            ) : null}
+
             {payload?.note ? (
               <p className="rounded border bg-muted/40 p-3 text-sm">{payload.note}</p>
             ) : null}
@@ -516,7 +599,17 @@ export function ReviewPanel({
                   return (
                     <TableRow key={r.rowIndex}>
                       <TableCell className="text-xs text-muted-foreground">
-                        {r.sourceLocation}
+                        <div>{r.sourceLocation}</div>
+                        {r.evidence ? (
+                          <div className="mt-1 italic text-[11px]">
+                            &ldquo;{r.evidence}&rdquo;
+                          </div>
+                        ) : null}
+                        {typeof r.confidence === "number" ? (
+                          <div className="mt-0.5 text-[10px]">
+                            conf {(r.confidence * 100).toFixed(0)}%
+                          </div>
+                        ) : null}
                       </TableCell>
                       <TableCell className="min-w-36">
                         <div className="mb-1 text-[11px] text-muted-foreground">

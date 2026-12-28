@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { AddSamplesPanel } from "@/components/experiments/samples-panel";
 import { AuditHistory } from "@/components/sheet/audit-history";
 import { ExpectationDialog } from "@/components/sheet/expectation-dialog";
+import { ExperimentOverview } from "@/components/sheet/experiment-overview";
 import { ExperimentSheetView } from "@/components/sheet/experiment-sheet";
 import { UploadList } from "@/components/upload/upload-list";
 
@@ -28,8 +29,10 @@ export default async function ExperimentDetailPage({
     results,
     expectations,
     uploads,
+    latestSummary,
     profiles,
     auditLogs,
+    aiEnabled,
   } = await getExperimentDetail(id);
 
   if (!experiment) notFound();
@@ -44,6 +47,8 @@ export default async function ExperimentDetailPage({
     profiles,
     now: new Date(),
   });
+
+  const confirmedCount = results.filter((r) => r.is_primary).length;
 
   return (
     <main className="mx-auto max-w-7xl space-y-6 p-6">
@@ -92,6 +97,15 @@ export default async function ExperimentDetailPage({
           </Button>
         </div>
       </header>
+
+      <ExperimentOverview
+        experimentId={experiment.id}
+        humanSummary={experiment.human_summary}
+        latestSummary={latestSummary}
+        uploads={uploads}
+        confirmedCount={confirmedCount}
+        aiEnabled={aiEnabled}
+      />
 
       <ExperimentSheetView experimentId={experiment.id} sheet={sheet} />
 

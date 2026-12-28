@@ -1,3 +1,6 @@
+import { isAiEnabled } from "@/lib/ai/client";
+import { getExtension } from "@/lib/storage/storage";
+import { supabaseStorage } from "@/lib/storage/supabase";
 import { createSupabaseServerClient } from "./client";
 import type {
   AuditLogRow,
@@ -9,6 +12,7 @@ import type {
   ResultRow,
   Sample,
   SuggestionRow,
+  SummaryRow,
   UploadRow,
 } from "./types";
 
@@ -88,8 +92,18 @@ export async function getExperimentDetail(experimentId: string): Promise<{
   results: ResultRow[];
   expectations: ExpectationRow[];
   uploads: UploadRow[];
+  suggestionsByUploadId: Map<string, SuggestionRow>;
+  comments: Array<{
+    id: string;
+    result_id: string | null;
+    author_id: string | null;
+    body: string;
+    created_at: string;
+  }>;
+  latestSummary: SummaryRow | null;
   profiles: Profile[];
   auditLogs: AuditLogRow[];
+  aiEnabled: boolean;
 }> {
   const supabase = await createSupabaseServerClient();
 
@@ -109,52 +123,79 @@ export async function getExperimentDetail(experimentId: string): Promise<{
       results: [],
       expectations: [],
       uploads: [],
+      suggestionsByUploadId: new Map(),
+      comments: [],
+      latestSummary: null,
       profiles: [],
       auditLogs: [],
+      aiEnabled: isAiEnabled(),
     };
   }
 
-  const [projRes, sampRes, measRes, expctRes, uploadRes, profRes, auditRes] =
-    await Promise.all([
-      supabase
-        .from("projects")
-        .select("id, name, description, created_by, created_at")
-        .eq("id", experiment.project_id)
-        .maybeSingle<Project>(),
-      supabase
-        .from("samples")
-        .select("id, experiment_id, label, vessel, sampled_at, extra")
-        .eq("experiment_id", experimentId)
-        .order("sampled_at", { ascending: true, nullsFirst: false })
-        .order("label", { ascending: true }),
-      supabase
-        .from("measurements")
-        .select("id, name, unit, aliases, contact_id, due_hours")
-        .order("name"),
-      supabase
-        .from("expectations")
-        .select("id, experiment_id, sample_id, measurement_id, needed, contact_id")
-        .eq("experiment_id", experimentId),
-      supabase
-        .from("uploads")
-        .select(
-          "id, experiment_id, path, filename, mime, sha256, size_bytes, uploader_id, state, error, created_at"
-        )
-        .eq("experiment_id", experimentId)
-        .order("created_at", { ascending: false }),
-      supabase.from("profiles").select("id, name, role").order("name"),
-      supabase
-        .from("audit_log")
-        .select("id, table_name, record_id, old, new, user_id, at")
-        .order("at", { ascending: false })
-        .limit(150),
-    ]);
+  const [
+    projRes,
+    sampRes,
+    measRes,
+    expctRes,
+    uploadRes,
+    commentRes,
+    sumRes,
+    profRes,
+    auditRes,
+  ] = await Promise.all([
+    supabase
+      .from("projects")
+      .select("id, name, description, created_by, created_at")
+      .eq("id", experiment.project_id)
+      .maybeSingle<Project>(),
+    supabase
+      .from("samples")
+      .select("id, experiment_id, label, vessel, sampled_at, extra")
+      .eq("experiment_id", experimentId)
+      .order("sampled_at", { ascending: true, nullsFirst: false })
+      .order("label", { ascending: true }),
+    supabase
+      .from("measurements")
+      .select("id, name, unit, aliases, contact_id, due_hours")
+      .order("name"),
+    supabase
+      .from("expectations")
+      .select("id, experiment_id, sample_id, measurement_id, needed, contact_id")
+      .eq("experiment_id", experimentId),
+    supabase
+      .from("uploads")
+      .select(
+        "id, experiment_id, path, filename, mime, sha256, size_bytes, uploader_id, state, error, created_at"
+      )
+      .eq("experiment_id", experimentId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("comments")
+      .select("id, result_id, author_id, body, created_at")
+      .eq("experiment_id", experimentId)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("summaries")
+      .select("id, experiment_id, sentences, model, stale, created_at")
+      .eq("experiment_id", experimentId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<SummaryRow>(),
+    supabase.from("profiles").select("id, name, role").order("name"),
+    supabase
+      .from("audit_log")
+      .select("id, table_name, record_id, old, new, user_id, at")
+      .order("at", { ascending: false })
+      .limit(150),
+  ]);
 
   if (projRes.error) throw projRes.error;
   if (sampRes.error) throw sampRes.error;
   if (measRes.error) throw measRes.error;
   if (expctRes.error) throw expctRes.error;
   if (uploadRes.error) throw uploadRes.error;
+  if (commentRes.error) throw commentRes.error;
+  if (sumRes.error) throw sumRes.error;
   if (profRes.error) throw profRes.error;
   if (auditRes.error) throw auditRes.error;
 
@@ -163,6 +204,7 @@ export async function getExperimentDetail(experimentId: string): Promise<{
   const uploads = (uploadRes.data ?? []) as UploadRow[];
   const sampleIds = samples.map((s) => s.id);
   const sampleIdSet = new Set(sampleIds);
+  const uploadIds = uploads.map((u) => u.id);
 
   let results: ResultRow[] = [];
   if (sampleIds.length > 0) {
@@ -177,11 +219,26 @@ export async function getExperimentDetail(experimentId: string): Promise<{
     results = (resData ?? []) as ResultRow[];
   }
 
+  const suggestionsByUploadId = new Map<string, SuggestionRow>();
+  if (uploadIds.length > 0) {
+    const { data: sugData, error: sugErr } = await supabase
+      .from("suggestions")
+      .select("id, upload_id, payload, model, created_at")
+      .in("upload_id", uploadIds)
+      .order("created_at", { ascending: false });
+    if (sugErr) throw sugErr;
+    for (const s of (sugData ?? []) as SuggestionRow[]) {
+      if (!suggestionsByUploadId.has(s.upload_id)) {
+        suggestionsByUploadId.set(s.upload_id, s);
+      }
+    }
+  }
+
   const relevantIds = new Set<string>([
     experiment.id,
     ...sampleIds,
     ...expectations.map((e) => e.id),
-    ...uploads.map((u) => u.id),
+    ...uploadIds,
     ...results.map((r) => r.id),
   ]);
 
@@ -209,8 +266,18 @@ export async function getExperimentDetail(experimentId: string): Promise<{
     results,
     expectations,
     uploads,
+    suggestionsByUploadId,
+    comments: (commentRes.data ?? []) as Array<{
+      id: string;
+      result_id: string | null;
+      author_id: string | null;
+      body: string;
+      created_at: string;
+    }>,
+    latestSummary: sumRes.data ?? null,
     profiles: (profRes.data ?? []) as Profile[],
     auditLogs,
+    aiEnabled: isAiEnabled(),
   };
 }
 
@@ -222,6 +289,8 @@ export async function getUploadReviewData(uploadId: string): Promise<{
   suggestion: SuggestionRow | null;
   confirmedResults: ResultRow[];
   duplicateUploads: UploadRow[];
+  previewUrl: string | null;
+  aiEnabled: boolean;
 }> {
   const supabase = await createSupabaseServerClient();
   const { data: upload, error: upErr } = await supabase
@@ -242,6 +311,8 @@ export async function getUploadReviewData(uploadId: string): Promise<{
       suggestion: null,
       confirmedResults: [],
       duplicateUploads: [],
+      previewUrl: null,
+      aiEnabled: isAiEnabled(),
     };
   }
 
@@ -294,6 +365,27 @@ export async function getUploadReviewData(uploadId: string): Promise<{
   if (resRes.error) throw resRes.error;
   if (dupRes.error) throw dupRes.error;
 
+  const ext = getExtension(upload.filename);
+  const canInlinePreview =
+    upload.state !== "uploading" &&
+    [".pdf", ".png", ".jpg", ".jpeg"].includes(ext);
+
+  let previewUrl: string | null = null;
+  if (canInlinePreview) {
+    try {
+      const admin = createSupabaseServerClient();
+      void admin;
+      const { createSupabaseAdminClient } = await import("./client");
+      const storageAdmin = createSupabaseAdminClient();
+      const { data } = await storageAdmin.storage
+        .from("uploads")
+        .createSignedUrl(upload.path, 300);
+      previewUrl = data?.signedUrl ?? null;
+    } catch {
+      previewUrl = null;
+    }
+  }
+
   return {
     upload,
     experiment: expRes.data ?? null,
@@ -302,6 +394,8 @@ export async function getUploadReviewData(uploadId: string): Promise<{
     suggestion: sugRes.data ?? null,
     confirmedResults: (resRes.data ?? []) as ResultRow[],
     duplicateUploads: (dupRes.data ?? []) as UploadRow[],
+    previewUrl,
+    aiEnabled: isAiEnabled(),
   };
 }
 
