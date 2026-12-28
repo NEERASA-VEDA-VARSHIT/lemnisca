@@ -1,4 +1,12 @@
+import dns from "node:dns";
 import { EXTRACTION_SYSTEM_PROMPT } from "./prompts/extract";
+
+try {
+  // Prefer IPv4 on networks where IPv6 HTTP/2 sockets reset or stall
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // Ignore in environments where setDefaultResultOrder is unavailable
+}
 import { OVERVIEW_SYSTEM_PROMPT } from "./prompts/summary";
 import {
   extractionOutputSchema,
@@ -61,27 +69,46 @@ async function callGeminiRest(input: {
   }
 
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(45000),
-    body: JSON.stringify({
-      system_instruction: {
-        parts: [{ text: input.systemPrompt }],
+  const payload = JSON.stringify({
+    system_instruction: {
+      parts: [{ text: input.systemPrompt }],
+    },
+    contents: [
+      {
+        role: "user",
+        parts: input.userParts,
       },
-      contents: [
-        {
-          role: "user",
-          parts: input.userParts,
-        },
-      ],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: "application/json",
-      },
-    }),
+    ],
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: "application/json",
+    },
   });
+
+  let res: Response | null = null;
+  let lastFetchErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(45000),
+        body: payload,
+      });
+      break;
+    } catch (err) {
+      lastFetchErr = err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 400));
+      }
+    }
+  }
+
+  if (!res) {
+    throw lastFetchErr instanceof Error
+      ? lastFetchErr
+      : new Error("Network error calling Gemini API.");
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
