@@ -1,0 +1,30 @@
+# Dependencies & build
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment variables & secrets
+.env*
+!.env.example
+
+# Real lab data, chat exports, and note files (never commit)
+Sample process data/
+chat.md
+MainModel.txt
+*.arw
+*.xlsx
+*.pdf
+*.jpg
+*.jpeg
+*.png
+
+# Logs & OS
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vercel
