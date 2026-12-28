@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentProfile, listProjects } from "@/lib/db/queries";
+import { formatIst } from "@/lib/domain/time";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -10,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { SignOutButton } from "@/components/auth/sign-out-button";
+import { CreateProjectForm } from "@/components/projects/create-project-form";
 
 export default async function ProjectsPage() {
   const session = await getCurrentProfile();
@@ -17,20 +19,10 @@ export default async function ProjectsPage() {
     redirect("/login");
   }
 
-  let projects: Awaited<ReturnType<typeof listProjects>> = [];
-  let loadError: string | null = null;
-
-  try {
-    projects = await listProjects();
-  } catch (err) {
-    loadError =
-      err instanceof Error
-        ? err.message
-        : "Could not load projects (check that migrations are applied).";
-  }
+  const projects = await listProjects();
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 p-6">
+    <main className="mx-auto max-w-5xl space-y-6 p-6">
       <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
@@ -54,20 +46,13 @@ export default async function ProjectsPage() {
         </div>
       </header>
 
-      {loadError ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Database setup pending</CardTitle>
-            <CardDescription>{loadError}</CardDescription>
-          </CardHeader>
-        </Card>
-      ) : projects.length === 0 ? (
+      <CreateProjectForm />
+
+      {projects.length === 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>No projects yet</CardTitle>
-            <CardDescription>
-              Run the seed script or create your first project in Phase 2.
-            </CardDescription>
+            <CardDescription>Create a project above to get started.</CardDescription>
           </CardHeader>
         </Card>
       ) : (
@@ -83,7 +68,7 @@ export default async function ProjectsPage() {
                 </CardHeader>
                 <CardContent>
                   <span className="text-xs text-muted-foreground">
-                    View experiments
+                    Created {formatIst(project.created_at)}
                   </span>
                 </CardContent>
               </Card>

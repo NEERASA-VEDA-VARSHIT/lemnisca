@@ -49,3 +49,20 @@ export interface Measurement {
   contact_id: string | null;
   due_hours: number;
 }
+
+export interface ResultRow {
+  id: string;
+  sample_id: string;
+  measurement_id: string;
+  raw_value: number | null;
+  dilution: number;
+  value: number | null;
+  value_text: string | null;
+  unit: string | null;
+  upload_id: string | null;
+  is_primary: boolean;
+  flagged: boolean;
+  extra: Record<string, unknown>;
+  created_by: string | null;
+  created_at: string;
+}
