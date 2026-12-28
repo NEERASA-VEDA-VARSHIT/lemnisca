@@ -9,6 +9,7 @@ next-env.d.ts
 # Environment variables & secrets
 .env*
 !.env.example
+supabase/.temp/
 
 # Real lab data, chat exports, and note files (never commit)
 Sample process data/
