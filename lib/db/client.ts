@@ -1,6 +1,13 @@
+import dns from "node:dns";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { createClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
+
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // Ignore when unavailable
+}
 
 export function getPublicEnv() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
