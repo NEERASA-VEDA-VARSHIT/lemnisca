@@ -49,15 +49,18 @@ export function ExperimentSetup({
   profiles: Profile[];
   userRole: UserRole;
 }) {
+  const [samplesOpen, setSamplesOpen] = useState(true);
   const [showSampleForm, setShowSampleForm] = useState(samples.length === 0);
+  const [measurementsOpen, setMeasurementsOpen] = useState(false);
+
   const profileMap = new Map(profiles.map((p) => [p.id, p.name]));
 
   return (
-    <div id="experiment-setup" className="space-y-6">
-      {/* 1. Sample roster + progressive disclosure add/update form */}
+    <div id="experiment-setup" className="space-y-4">
+      {/* 1. Samples (open by default) */}
       <Card>
-        <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
-          <div>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
             <CardTitle>Samples ({samples.length})</CardTitle>
             <CardDescription>
               Registered samples for this run. Sample labels remain exact strings; unknown sample times stay pending rather than missing.
@@ -65,31 +68,54 @@ export function ExperimentSetup({
           </div>
           <Button
             type="button"
-            variant={showSampleForm ? "outline" : "default"}
+            variant="outline"
             size="sm"
-            onClick={() => setShowSampleForm((v) => !v)}
+            aria-expanded={samplesOpen}
+            onClick={() => setSamplesOpen((v) => !v)}
           >
-            {showSampleForm ? (
+            {samplesOpen ? (
               <>
                 <ChevronUp className="h-4 w-4" />
-                <span>Hide sample editor</span>
+                <span>Hide samples</span>
               </>
             ) : (
               <>
                 <ChevronDown className="h-4 w-4" />
-                <span>Add or update samples</span>
+                <span>Show samples</span>
               </>
             )}
           </Button>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {samples.length === 0 ? (
-            <EmptyState
-              title="No samples registered yet"
-              description="Use the sample editor below to add single samples or batch-paste rows."
-            />
-          ) : (
-            <div className="rounded-md border border-border">
+
+        {samplesOpen ? (
+          <CardContent className="space-y-4">
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                variant={showSampleForm ? "outline" : "default"}
+                size="sm"
+                onClick={() => setShowSampleForm((v) => !v)}
+              >
+                {showSampleForm ? (
+                  <>
+                    <ChevronUp className="h-4 w-4" />
+                    <span>Hide sample editor</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="h-4 w-4" />
+                    <span>Add or update samples</span>
+                  </>
+                )}
+              </Button>
+            </div>
+
+            {samples.length === 0 ? (
+              <EmptyState
+                title="No samples registered yet"
+                description="Use the sample editor below to add single samples or batch-paste rows."
+              />
+            ) : (
               <Table>
                 <TableHeader>
                   <TableRow className="bg-elevated/40 hover:bg-elevated/40">
@@ -122,49 +148,72 @@ export function ExperimentSetup({
                   })}
                 </TableBody>
               </Table>
-            </div>
-          )}
-        </CardContent>
+            )}
+
+            {showSampleForm ? <AddSamplesPanel experimentId={experimentId} /> : null}
+          </CardContent>
+        ) : null}
       </Card>
 
-      {showSampleForm ? <AddSamplesPanel experimentId={experimentId} /> : null}
-
-      {/* 2. Expectations & contact overrides */}
+      {/* 2. Expected measurements and contacts (collapsed by default) */}
       <ExpectationDialog
         experimentId={experimentId}
         samples={samples}
         measurements={measurements}
         expectations={expectations}
         profiles={profiles}
+        defaultOpen={false}
       />
 
-      {/* 3. Measurement definitions & contact fallback order */}
+      {/* 3. Measurement reference (collapsed by default) */}
       <Card>
-        <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
-          <div>
-            <CardTitle>Measurement definitions &amp; contacts ({measurements.length})</CardTitle>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <CardTitle>Measurement reference ({measurements.length})</CardTitle>
             <CardDescription>
-              Contact priority order: cell override &rarr; experiment rule &rarr; measurement default &rarr; experiment owner (
+              Contact fallback order: cell override &rarr; experiment rule &rarr; measurement default &rarr; experiment owner (
               <span className="font-medium text-foreground">{ownerName}</span>).
             </CardDescription>
           </div>
-          {userRole === "admin" ? (
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admin">
-                <ShieldCheck className="h-4 w-4" />
-                <span>Manage in Admin</span>
-              </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {userRole === "admin" ? (
+              <Button asChild size="sm" variant="outline">
+                <Link href="/admin">
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Manage in Admin</span>
+                </Link>
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              aria-expanded={measurementsOpen}
+              onClick={() => setMeasurementsOpen((v) => !v)}
+            >
+              {measurementsOpen ? (
+                <>
+                  <ChevronUp className="h-4 w-4" />
+                  <span>Hide reference</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="h-4 w-4" />
+                  <span>Show reference</span>
+                </>
+              )}
             </Button>
-          ) : null}
+          </div>
         </CardHeader>
-        <CardContent>
-          {measurements.length === 0 ? (
-            <EmptyState
-              title="No measurements defined"
-              description="Admins can configure lab measurements, units, aliases, and SLA due hours under Admin."
-            />
-          ) : (
-            <div className="rounded-md border border-border">
+
+        {measurementsOpen ? (
+          <CardContent>
+            {measurements.length === 0 ? (
+              <EmptyState
+                title="No measurements defined"
+                description="Admins can configure lab measurements, units, aliases, and SLA due hours under Admin."
+              />
+            ) : (
               <Table>
                 <TableHeader>
                   <TableRow className="bg-elevated/40 hover:bg-elevated/40">
@@ -213,9 +262,9 @@ export function ExperimentSetup({
                   ))}
                 </TableBody>
               </Table>
-            </div>
-          )}
-        </CardContent>
+            )}
+          </CardContent>
+        ) : null}
       </Card>
     </div>
   );

@@ -3,6 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/db/client";
+import {
+  canChangeMeasurementUnit,
+  normalizeMeasurementUnit,
+} from "@/lib/domain/measurement-edit";
 import { requireSession } from "./projects";
 
 export async function requireAdmin() {
@@ -45,7 +49,7 @@ export async function createMeasurement(input: {
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.from("measurements").insert({
     name: parsed.data.name,
-    unit: parsed.data.unit || null,
+    unit: normalizeMeasurementUnit(parsed.data.unit),
     aliases: parseAliases(parsed.data.aliasesText),
     contact_id: parsed.data.contactId || null,
     due_hours: parsed.data.dueHours,
@@ -76,10 +80,43 @@ export async function updateMeasurement(input: {
   }
 
   const supabase = await createSupabaseServerClient();
+
+  const { data: currentMeas, error: readErr } = await supabase
+    .from("measurements")
+    .select("id, unit")
+    .eq("id", parsed.data.id)
+    .maybeSingle<{ id: string; unit: string | null }>();
+
+  if (readErr) {
+    return { ok: false, error: readErr.message };
+  }
+  if (!currentMeas) {
+    return { ok: false, error: "Measurement not found." };
+  }
+
+  const { count: existingResultCount, error: countErr } = await supabase
+    .from("results")
+    .select("id", { count: "exact", head: true })
+    .eq("measurement_id", parsed.data.id);
+
+  if (countErr) {
+    return { ok: false, error: countErr.message };
+  }
+
+  const unitCheck = canChangeMeasurementUnit({
+    currentUnit: currentMeas.unit,
+    nextUnit: parsed.data.unit,
+    existingResultCount: existingResultCount ?? 0,
+  });
+
+  if (!unitCheck.ok) {
+    return { ok: false, error: unitCheck.error };
+  }
+
   const { error } = await supabase
     .from("measurements")
     .update({
-      unit: parsed.data.unit || null,
+      unit: normalizeMeasurementUnit(parsed.data.unit),
       aliases: parseAliases(parsed.data.aliasesText),
       contact_id: parsed.data.contactId || null,
       due_hours: parsed.data.dueHours,

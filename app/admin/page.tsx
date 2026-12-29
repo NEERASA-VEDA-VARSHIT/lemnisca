@@ -28,24 +28,31 @@ export default async function AdminPage() {
     );
   }
 
-  const { measurements, profiles } = await listAdminData();
+  const { measurements, profiles, resultCountByMeasurement } = await listAdminData();
 
   return (
     <AppShell
       userName={userName}
       userRole={userRole}
       activeNav="admin"
-      breadcrumbs={[{ label: "Admin" }]}
+      breadcrumbs={[
+        { label: "Dashboard", href: "/" },
+        { label: "Admin" },
+      ]}
     >
       <div className="space-y-6">
-        <header className="border-b pb-4">
+        <header className="border-b border-border pb-4">
           <h1 className="text-2xl font-semibold tracking-tight">Admin</h1>
           <p className="text-sm text-muted-foreground">
             Manage measurements (stored as data, no code changes needed) and lab member roles.
           </p>
         </header>
 
-        <AdminPanel measurements={measurements} profiles={profiles} />
+        <AdminPanel
+          measurements={measurements}
+          profiles={profiles}
+          resultCountByMeasurement={resultCountByMeasurement}
+        />
       </div>
     </AppShell>
   );

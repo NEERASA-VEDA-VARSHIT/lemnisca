@@ -842,21 +842,31 @@ export async function getUploadReviewData(uploadId: string): Promise<{
 export async function listAdminData(): Promise<{
   measurements: Measurement[];
   profiles: Profile[];
+  resultCountByMeasurement: Record<string, number>;
 }> {
   const supabase = await createSupabaseServerClient();
-  const [measRes, profRes] = await Promise.all([
+  const [measRes, profRes, resCountRes] = await Promise.all([
     supabase
       .from("measurements")
       .select("id, name, unit, aliases, contact_id, due_hours")
       .order("name"),
     supabase.from("profiles").select("id, name, role").order("name"),
+    supabase.from("results").select("measurement_id"),
   ]);
 
   if (measRes.error) throw measRes.error;
   if (profRes.error) throw profRes.error;
+  if (resCountRes.error) throw resCountRes.error;
+
+  const resultCountByMeasurement: Record<string, number> = {};
+  for (const row of resCountRes.data ?? []) {
+    resultCountByMeasurement[row.measurement_id] =
+      (resultCountByMeasurement[row.measurement_id] ?? 0) + 1;
+  }
 
   return {
     measurements: (measRes.data ?? []) as Measurement[],
     profiles: (profRes.data ?? []) as Profile[],
+    resultCountByMeasurement,
   };
 }
