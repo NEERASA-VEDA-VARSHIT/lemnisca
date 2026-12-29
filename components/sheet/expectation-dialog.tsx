@@ -187,7 +187,7 @@ export function ExpectationDialog({
               return (
                 <div
                   key={ex.id}
-                  className="flex items-center gap-2 rounded-md border border-border bg-elevated/40 px-2.5 py-1.5 text-xs"
+                  className="flex max-w-full flex-wrap items-center gap-2 rounded-md border border-border bg-elevated/40 px-2.5 py-1.5 text-xs"
                 >
                   <span className="font-medium text-foreground">
                     {meas?.name ?? "Measurement"}

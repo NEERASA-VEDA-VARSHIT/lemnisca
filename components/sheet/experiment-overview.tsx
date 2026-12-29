@@ -66,8 +66,15 @@ const CATEGORY_STYLE: Record<string, CSSProperties> = {
   },
 };
 
-function sanitizeEvidenceLabel(label: string): string {
-  return label.replace(/&nearr;/gi, "").trim();
+function sanitizeDisplayText(text: string): string {
+  return text
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "")
+    .replace(/\(\s*(?:id\s*:?\s*)?\)/gi, "")
+    .replace(/\[\s*(?:id\s*:?\s*)?\]/gi, "")
+    .replace(/&nearr;/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .trim();
 }
 
 export function ExperimentOverview({
@@ -338,7 +345,7 @@ export function ExperimentOverview({
               {overview ? (
                 <>
                   <p className="text-sm leading-relaxed text-foreground">
-                    {overview.executive_summary}
+                    {sanitizeDisplayText(overview.executive_summary)}
                   </p>
                   <p className="font-scientific text-xs text-muted-foreground">
                     Context snapshot: {overview.counts.confirmed_results} confirmed result(s) ·{" "}
@@ -356,7 +363,7 @@ export function ExperimentOverview({
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <p className="flex-1 leading-relaxed text-foreground">
-                            {stmt.text}
+                            {sanitizeDisplayText(stmt.text)}
                           </p>
                           <span
                             style={CATEGORY_STYLE[stmt.category] ?? CATEGORY_STYLE.summary}
@@ -372,7 +379,7 @@ export function ExperimentOverview({
                               Evidence:
                             </span>
                             {stmt.evidence.map((ev) => {
-                              const cleanLabel = sanitizeEvidenceLabel(ev.label);
+                              const cleanLabel = sanitizeDisplayText(ev.label);
                               if (ev.href.startsWith("#")) {
                                 return (
                                   <button
@@ -402,7 +409,11 @@ export function ExperimentOverview({
 
                         {stmt.limitations.length > 0 ? (
                           <p className="text-xs text-[var(--status-pending-fg)]">
-                            Caveat / unresolved: {stmt.limitations.join("; ")}
+                            Caveat / unresolved:{" "}
+                            {stmt.limitations
+                              .map((lim) => sanitizeDisplayText(lim))
+                              .filter(Boolean)
+                              .join("; ")}
                           </p>
                         ) : null}
                       </div>
@@ -558,7 +569,7 @@ export function ExperimentOverview({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() => onNavigateView("setup")}
+                  onClick={() => onNavigateView("configure")}
                 >
                   <span>Configure</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -602,7 +613,7 @@ export function ExperimentOverview({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  onClick={() => onNavigateView("audit")}
+                  onClick={() => onNavigateView("configure", "#experiment-audit")}
                 >
                   <span>Full audit</span>
                   <ArrowRight className="h-3.5 w-3.5" />

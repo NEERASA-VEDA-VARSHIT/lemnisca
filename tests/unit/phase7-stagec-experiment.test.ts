@@ -4,17 +4,18 @@ import { describe, expect, it } from "vitest";
 import { normalizeWorkspaceView } from "@/lib/domain/workspace";
 
 describe("Phase 7 Stage C experiment workspace invariants", () => {
-  it("normalizes workspace view query params safely with overview fallback", () => {
-    expect(normalizeWorkspaceView(undefined)).toBe("overview");
-    expect(normalizeWorkspaceView(null)).toBe("overview");
-    expect(normalizeWorkspaceView("unknown")).toBe("overview");
+  it("normalizes workspace view query params with data default and configure consolidation", () => {
+    expect(normalizeWorkspaceView(undefined)).toBe("data");
+    expect(normalizeWorkspaceView(null)).toBe("data");
+    expect(normalizeWorkspaceView("unknown")).toBe("data");
+    expect(normalizeWorkspaceView("setup")).toBe("configure");
+    expect(normalizeWorkspaceView("audit")).toBe("configure");
     for (const v of [
-      "overview",
       "data",
+      "overview",
       "files",
-      "setup",
       "discussion",
-      "audit",
+      "configure",
     ] as const) {
       expect(normalizeWorkspaceView(v)).toBe(v);
     }
@@ -50,15 +51,30 @@ describe("Phase 7 Stage C experiment workspace invariants", () => {
     expect(overview).not.toContain("{ev.label} &nearr;");
     expect(overview).toContain("Authoritative");
     expect(overview).toContain("AI draft");
+    expect(overview).toContain("sanitizeDisplayText");
   });
 
-  it("preserves sheet sticky sample column, theme-aware chart, and audit UUID traceability", () => {
+  it("separates viewer tabs from Configure + Audit and cleans up sheet cells with missing-cell shortcuts", () => {
+    const workspace = fs.readFileSync(
+      path.resolve(process.cwd(), "components/experiments/experiment-workspace.tsx"),
+      "utf8"
+    );
+    expect(workspace).toContain("Configure");
+    expect(workspace).toContain("<ExperimentSetup");
+    expect(workspace).toContain("<AuditHistory");
+
     const sheet = fs.readFileSync(
       path.resolve(process.cwd(), "components/sheet/experiment-sheet.tsx"),
       "utf8"
     );
     expect(sheet).toContain("sticky left-0");
     expect(sheet).toContain("font-scientific");
+    expect(sheet).not.toContain("#{primary.id.slice(0, 6)}");
+    expect(sheet).toContain(
+      'cell.status === "pending" ||\n                          cell.status === "missing" ||\n                          cell.status === "flagged"'
+    );
+    expect(sheet).toContain("Change contact");
+    expect(sheet).toContain("Not needed");
 
     const chart = fs.readFileSync(
       path.resolve(process.cwd(), "components/chart/experiment-chart.tsx"),

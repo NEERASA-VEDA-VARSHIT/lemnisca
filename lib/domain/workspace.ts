@@ -1,25 +1,26 @@
 export type ExperimentWorkspaceView =
-  | "overview"
   | "data"
+  | "overview"
   | "files"
-  | "setup"
   | "discussion"
-  | "audit";
+  | "configure";
 
 const VALID_VIEWS = new Set<ExperimentWorkspaceView>([
-  "overview",
   "data",
+  "overview",
   "files",
-  "setup",
   "discussion",
-  "audit",
+  "configure",
 ]);
 
 export function normalizeWorkspaceView(
   raw: string | null | undefined
 ): ExperimentWorkspaceView {
+  if (raw === "setup" || raw === "audit") {
+    return "configure";
+  }
   if (raw && VALID_VIEWS.has(raw as ExperimentWorkspaceView)) {
     return raw as ExperimentWorkspaceView;
   }
-  return "overview";
+  return "data";
 }

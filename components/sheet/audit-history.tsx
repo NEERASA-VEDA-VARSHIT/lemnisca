@@ -313,9 +313,9 @@ export function AuditHistory({
               const changeText = summarizeChange(row);
 
               return (
-                <div key={row.id} className="space-y-2 p-3.5 text-xs">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0 space-y-1">
+                <div key={row.id} className="min-w-0 space-y-2 p-3.5 text-xs">
+                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <Badge
                           variant={actionVariant(op)}
@@ -326,12 +326,12 @@ export function AuditHistory({
                         <Badge variant="outline" className="font-scientific text-[11px]">
                           {row.table_name ?? "record"}
                         </Badge>
-                        <span className="text-sm font-medium text-foreground">
+                        <span className="break-words text-sm font-medium text-foreground">
                           {targetLabel}
                         </span>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
                         <span>
                           Actor:{" "}
                           <strong className="font-medium text-foreground">
@@ -343,13 +343,13 @@ export function AuditHistory({
                             type="button"
                             onClick={() => copyUuid(`user-${row.id}`, row.user_id!)}
                             title={`Copy actor UUID: ${row.user_id}`}
-                            className="font-scientific inline-flex items-center gap-1 rounded border border-border bg-elevated/50 px-1.5 py-0.5 text-[10px] hover:text-foreground"
+                            className="font-scientific inline-flex max-w-full items-center gap-1 rounded border border-border bg-elevated/50 px-1.5 py-0.5 text-[10px] hover:text-foreground"
                           >
-                            <span>actor:{row.user_id}</span>
+                            <span className="truncate">actor:{row.user_id}</span>
                             {copiedKey === `user-${row.id}` ? (
-                              <Check className="h-2.5 w-2.5 text-[var(--status-done-fg)]" />
+                              <Check className="h-2.5 w-2.5 shrink-0 text-[var(--status-done-fg)]" />
                             ) : (
-                              <Copy className="h-2.5 w-2.5" />
+                              <Copy className="h-2.5 w-2.5 shrink-0" />
                             )}
                           </button>
                         ) : null}
@@ -360,19 +360,19 @@ export function AuditHistory({
                               copyUuid(`rec-${row.id}`, row.record_id!)
                             }
                             title={`Copy record UUID: ${row.record_id}`}
-                            className="font-scientific inline-flex items-center gap-1 rounded border border-border bg-elevated/50 px-1.5 py-0.5 text-[10px] hover:text-foreground"
+                            className="font-scientific inline-flex max-w-full items-center gap-1 rounded border border-border bg-elevated/50 px-1.5 py-0.5 text-[10px] hover:text-foreground"
                           >
-                            <span>record:{row.record_id}</span>
+                            <span className="truncate">record:{row.record_id}</span>
                             {copiedKey === `rec-${row.id}` ? (
-                              <Check className="h-2.5 w-2.5 text-[var(--status-done-fg)]" />
+                              <Check className="h-2.5 w-2.5 shrink-0 text-[var(--status-done-fg)]" />
                             ) : (
-                              <Copy className="h-2.5 w-2.5" />
+                              <Copy className="h-2.5 w-2.5 shrink-0" />
                             )}
                           </button>
                         ) : null}
                       </div>
 
-                      <p className="font-scientific text-muted-foreground">
+                      <p className="font-scientific [overflow-wrap:anywhere] text-muted-foreground">
                         {changeText}
                       </p>
                     </div>
@@ -405,7 +405,7 @@ export function AuditHistory({
 
                   {expanded ? (
                     <div className="grid gap-3 rounded-md border border-border bg-elevated/40 p-3 sm:grid-cols-2">
-                      <div>
+                      <div className="min-w-0">
                         <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                           Previous (old)
                         </div>
@@ -413,7 +413,7 @@ export function AuditHistory({
                           {row.old ? JSON.stringify(row.old, null, 2) : "null"}
                         </pre>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                           New (new)
                         </div>

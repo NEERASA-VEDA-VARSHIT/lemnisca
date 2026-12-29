@@ -4,8 +4,10 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
+import type { Profile } from "@/lib/db/types";
 import type { ExperimentSheet, SheetCell } from "@/lib/domain/sheet";
 import { formatIst } from "@/lib/domain/time";
+import { setExpectation } from "@/server/actions/expectations";
 import { setPrimaryResult, toggleFlagResult } from "@/server/actions/results";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,15 +44,22 @@ function formatResultValue(cell: SheetCell): string {
 export function ExperimentSheetView({
   experimentId,
   sheet,
+  profiles = [],
   highlightedId,
 }: {
   experimentId: string;
   sheet: ExperimentSheet;
+  profiles?: Profile[];
   highlightedId?: string | null;
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedCellKey, setExpandedCellKey] = useState<string | null>(null);
+  const [editingContactCellKey, setEditingContactCellKey] = useState<string | null>(
+    null
+  );
+  const [selectedContactId, setSelectedContactId] = useState<string>("");
+  const [actionError, setActionError] = useState<string | null>(null);
   const [sampleQuery, setSampleQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "attention">("all");
 
@@ -74,13 +83,18 @@ export function ExperimentSheetView({
   }, [sheet.rows, sheet.columns, sampleQuery, statusFilter]);
 
   async function handleToggleFlag(resultId: string, currentFlagged: boolean) {
+    setActionError(null);
     setBusyId(resultId);
     try {
-      await toggleFlagResult({
+      const res = await toggleFlagResult({
         experimentId,
         resultId,
         flagged: !currentFlagged,
       });
+      if (!res.ok) {
+        setActionError(res.error ?? "Failed to update flag");
+        return;
+      }
       router.refresh();
     } finally {
       setBusyId(null);
@@ -88,9 +102,67 @@ export function ExperimentSheetView({
   }
 
   async function handleMakePrimary(resultId: string) {
+    setActionError(null);
     setBusyId(resultId);
     try {
-      await setPrimaryResult({ experimentId, resultId });
+      const res = await setPrimaryResult({ experimentId, resultId });
+      if (!res.ok) {
+        setActionError(res.error ?? "Failed to switch primary result");
+        return;
+      }
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleSaveMissingContact(
+    sampleId: string,
+    measurementId: string,
+    cellKey: string
+  ) {
+    setActionError(null);
+    setBusyId(cellKey);
+    try {
+      const res = await setExpectation({
+        experimentId,
+        sampleId,
+        measurementId,
+        needed: true,
+        contactId: selectedContactId || null,
+      });
+      if (!res.ok) {
+        setActionError(res.error ?? "Failed to update cell contact");
+        return;
+      }
+      setEditingContactCellKey(null);
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleMarkNotNeeded(
+    sampleId: string,
+    measurementId: string,
+    contactId: string | null,
+    cellKey: string
+  ) {
+    setActionError(null);
+    setBusyId(cellKey);
+    try {
+      const res = await setExpectation({
+        experimentId,
+        sampleId,
+        measurementId,
+        needed: false,
+        contactId,
+      });
+      if (!res.ok) {
+        setActionError(res.error ?? "Failed to mark cell not needed");
+        return;
+      }
+      setEditingContactCellKey(null);
       router.refresh();
     } finally {
       setBusyId(null);
@@ -104,13 +176,12 @@ export function ExperimentSheetView({
           <div className="space-y-1">
             <CardTitle>Sample measurement sheet</CardTitle>
             <CardDescription>
-              Generated from samples, measurements, results, and expectations. Sample labels preserve exact string formatting; unknown sampling times appear last (IST).
+              Confirmed values show with source links; status badges highlight only pending, missing, or flagged cells (IST).
             </CardDescription>
           </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="inline-flex items-center gap-1">
-              <StatusBadge status="done" />{" "}
-              <span className="font-scientific">{sheet.counts.done}</span>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-scientific text-muted-foreground">
+              {sheet.counts.done} done
             </span>
             <span className="inline-flex items-center gap-1">
               <StatusBadge status="pending" />{" "}
@@ -124,16 +195,22 @@ export function ExperimentSheetView({
               <StatusBadge status="flagged" />{" "}
               <span className="font-scientific">{sheet.counts.flagged}</span>
             </span>
-            <span className="inline-flex items-center gap-1">
-              <StatusBadge status="not_needed" />{" "}
-              <span className="font-scientific">{sheet.counts.not_needed}</span>
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <StatusBadge status="blank" />{" "}
-              <span className="font-scientific">{sheet.counts.blank}</span>
-            </span>
+            {sheet.counts.not_needed > 0 ? (
+              <span className="font-scientific text-muted-foreground">
+                {sheet.counts.not_needed} not needed
+              </span>
+            ) : null}
           </div>
         </div>
+
+        {actionError ? (
+          <p
+            className="rounded-md border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-3 py-2 text-xs text-[var(--status-missing-fg)]"
+            role="alert"
+          >
+            {actionError}
+          </p>
+        ) : null}
 
         {sheet.rows.length > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -174,7 +251,7 @@ export function ExperimentSheetView({
         {sheet.rows.length === 0 ? (
           <EmptyState
             title="No samples recorded yet"
-            description="Open the Setup tab to add samples individually or via batch paste."
+            description='Click "Configure" in the experiment header to add samples individually or via batch paste.'
           />
         ) : sheet.columns.length === 0 ? (
           <EmptyState
@@ -253,39 +330,41 @@ export function ExperimentSheetView({
                         const primary = cell.primaryResult;
                         const isExpanded = expandedCellKey === cellKey;
                         const isCellHighlighted = highlightedId === cellDomId;
+                        const showBadge =
+                          cell.status === "pending" ||
+                          cell.status === "missing" ||
+                          cell.status === "flagged";
+                        const isEditingContact = editingContactCellKey === cellKey;
 
                         return (
                           <TableCell
                             key={m.id}
                             id={cellDomId}
                             className={cn(
-                              "min-w-40 align-top transition-colors",
+                              "min-w-44 align-top transition-colors",
                               isCellHighlighted &&
                                 "bg-[var(--status-pending-bg)] ring-1 ring-inset ring-[var(--status-pending-border)]"
                             )}
                           >
                             <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <StatusBadge status={cell.status} />
-                                {primary ? (
-                                  primary.upload_id ? (
+                              {showBadge || primary?.upload_id ? (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div>
+                                    {showBadge ? (
+                                      <StatusBadge status={cell.status} />
+                                    ) : null}
+                                  </div>
+                                  {primary?.upload_id ? (
                                     <Link
                                       href={`/review/${primary.upload_id}`}
                                       className="font-scientific text-[10px] text-primary underline underline-offset-2"
-                                      title={`Source upload ${primary.upload_id}`}
+                                      title="View source upload"
                                     >
                                       src
                                     </Link>
-                                  ) : (
-                                    <span
-                                      className="font-scientific text-[10px] text-muted-foreground"
-                                      title={`Result ID: ${primary.id}`}
-                                    >
-                                      #{primary.id.slice(0, 6)}
-                                    </span>
-                                  )
-                                ) : null}
-                              </div>
+                                  ) : null}
+                                </div>
+                              ) : null}
 
                               {primary ? (
                                 <div className="space-y-1">
@@ -323,6 +402,12 @@ export function ExperimentSheetView({
                                     ) : null}
                                   </div>
                                 </div>
+                              ) : cell.status === "not_needed" ? (
+                                <span className="text-[11px] text-muted-foreground">
+                                  Not needed
+                                </span>
+                              ) : cell.status === "blank" ? (
+                                <span className="text-xs text-muted-foreground">—</span>
                               ) : null}
 
                               {cell.status === "missing" ||
@@ -330,6 +415,94 @@ export function ExperimentSheetView({
                               cell.status === "flagged" ? (
                                 <div>
                                   <ContactDisplay contact={cell.contact} />
+                                </div>
+                              ) : null}
+
+                              {/* Direct shortcut on missing cell: reassign contact or mark not needed */}
+                              {cell.status === "missing" ? (
+                                <div className="space-y-1.5 pt-0.5">
+                                  {!isEditingContact ? (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {profiles.length > 0 ? (
+                                        <button
+                                          type="button"
+                                          disabled={busyId === cellKey}
+                                          onClick={() => {
+                                            setEditingContactCellKey(cellKey);
+                                            setSelectedContactId(
+                                              cell.effectiveExpectation?.contact_id ??
+                                                cell.contact.contactId ??
+                                                ""
+                                            );
+                                          }}
+                                          className="text-[11px] text-primary underline underline-offset-2 hover:text-primary/80"
+                                        >
+                                          Change contact
+                                        </button>
+                                      ) : null}
+                                      <button
+                                        type="button"
+                                        disabled={busyId === cellKey}
+                                        onClick={() =>
+                                          handleMarkNotNeeded(
+                                            row.sample.id,
+                                            m.id,
+                                            cell.effectiveExpectation?.contact_id ??
+                                              null,
+                                            cellKey
+                                          )
+                                        }
+                                        className="text-[11px] text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                                      >
+                                        Not needed
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1.5 rounded border border-border bg-elevated/60 p-2">
+                                      <select
+                                        aria-label={`Contact for ${row.sample.label} ${m.name}`}
+                                        value={selectedContactId}
+                                        onChange={(e) =>
+                                          setSelectedContactId(e.target.value)
+                                        }
+                                        className="h-7 w-full rounded border border-input bg-card px-2 text-xs text-foreground"
+                                      >
+                                        <option value="">Default / fallback</option>
+                                        {profiles.map((p) => (
+                                          <option key={p.id} value={p.id}>
+                                            {p.name}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <div className="flex items-center gap-1.5">
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          className="h-6 px-2 text-[11px]"
+                                          disabled={busyId === cellKey}
+                                          onClick={() =>
+                                            handleSaveMissingContact(
+                                              row.sample.id,
+                                              m.id,
+                                              cellKey
+                                            )
+                                          }
+                                        >
+                                          Save
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          size="sm"
+                                          variant="ghost"
+                                          className="h-6 px-2 text-[11px]"
+                                          disabled={busyId === cellKey}
+                                          onClick={() => setEditingContactCellKey(null)}
+                                        >
+                                          Cancel
+                                        </Button>
+                                      </div>
+                                    </div>
+                                  )}
                                 </div>
                               ) : null}
 

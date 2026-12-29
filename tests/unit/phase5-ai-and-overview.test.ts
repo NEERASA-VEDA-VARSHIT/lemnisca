@@ -3,7 +3,7 @@ import type { AiProvider } from "@/lib/ai/client";
 import { buildExperimentEvidencePackage } from "@/lib/ai/context";
 import { extractFromUpload } from "@/lib/ai/extract";
 import { extractionOutputSchema } from "@/lib/ai/schemas";
-import { generateAiSummary } from "@/lib/ai/summary";
+import { generateAiSummary, stripUuidsFromText } from "@/lib/ai/summary";
 import type {
   Experiment,
   ExpectationRow,
@@ -236,6 +236,14 @@ describe("Phase 5 AI extraction, offline fallback, and overview evidence verific
     const serialized = JSON.stringify(evidencePkg);
     expect(serialized).not.toContain("@");
     expect(evidencePkg.gaps.some((g) => g.status === "missing")).toBe(true);
+    expect(evidencePkg.text_context.some((line) => line.includes("Sample 4.1"))).toBe(true);
+    expect(JSON.stringify(evidencePkg.text_context)).not.toContain("s-41");
+    expect(JSON.stringify(evidencePkg.gaps)).not.toContain("s-410");
+
+    const strayUuid = "123e4567-e89b-12d3-a456-426614174000";
+    expect(
+      stripUuidsFromText(`Sample 4.1 (${strayUuid}) recorded OD600 = 0.9 AU.`)
+    ).toBe("Sample 4.1 recorded OD600 = 0.9 AU.");
 
     const mockOverviewProvider: AiProvider = {
       modelName: "gemini-3.5-flash-lite",
@@ -246,13 +254,13 @@ describe("Phase 5 AI extraction, offline fallback, and overview evidence verific
       async generateOverview() {
         return {
           executive_summary:
-            "Sample 4.1 has confirmed OD600 = 0.9 AU; sample 4.10 is missing OD600.",
+            `Sample 4.1 (${strayUuid}) has confirmed OD600 = 0.9 AU; sample 4.10 is missing OD600.`,
           statements: [
             {
-              text: "Confirmed OD600 reading of 0.9 AU for sample 4.1 from report.pdf.",
+              text: `Confirmed OD600 reading of 0.9 AU for sample 4.1 (${strayUuid}) from report.pdf.`,
               category: "observation",
               cited_ids: ["res-1", "up-1", "hallucinated-id-999"],
-              limitations: [],
+              limitations: [`Check record ${strayUuid}`],
             },
             {
               text: "Possible media shift observed.",
@@ -277,8 +285,11 @@ describe("Phase 5 AI extraction, offline fallback, and overview evidence verific
       now: new Date("2026-12-03T00:00:00Z"),
     });
 
-    // Unknown ID dropped; valid result & upload IDs converted to verified links
+    // Unknown ID dropped; valid result & upload IDs converted to verified links; UUIDs stripped from prose
     const first = overview.payload.statements[0];
+    expect(overview.payload.executive_summary).not.toContain(strayUuid);
+    expect(first.text).not.toContain(strayUuid);
+    expect(first.limitations[0]).not.toContain(strayUuid);
     expect(first.cited_ids).toEqual(["res-1", "up-1"]);
     expect(first.evidence.map((e) => e.href)).toEqual([
       "#cell-s-41-m-od",

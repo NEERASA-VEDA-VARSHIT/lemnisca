@@ -8,7 +8,6 @@ import {
   Download,
   FileSpreadsheet,
   FolderOpen,
-  History,
   LayoutDashboard,
   MessageSquare,
   Settings2,
@@ -151,6 +150,10 @@ export function ExperimentWorkspace({
         navigateToView("discussion");
         return;
       }
+      if (href === "#experiment-audit" || href === "#experiment-setup") {
+        navigateToView("configure", href);
+        return;
+      }
       if (href === "#experiment-overview") {
         navigateToView("overview");
       }
@@ -159,21 +162,21 @@ export function ExperimentWorkspace({
   );
 
   const tabs: Array<{
-    id: ExperimentWorkspaceView;
+    id: Exclude<ExperimentWorkspaceView, "configure">;
     label: string;
     count?: string;
     icon: React.ReactNode;
   }> = [
     {
-      id: "overview",
-      label: "Overview",
-      icon: <LayoutDashboard className="h-4 w-4 shrink-0" />,
-    },
-    {
       id: "data",
       label: "Data",
       count: `${samples.length}`,
       icon: <Table2 className="h-4 w-4 shrink-0" />,
+    },
+    {
+      id: "overview",
+      label: "Overview",
+      icon: <LayoutDashboard className="h-4 w-4 shrink-0" />,
     },
     {
       id: "files",
@@ -182,24 +185,14 @@ export function ExperimentWorkspace({
       icon: <FolderOpen className="h-4 w-4 shrink-0" />,
     },
     {
-      id: "setup",
-      label: "Setup",
-      count: `${expectations.length}`,
-      icon: <Settings2 className="h-4 w-4 shrink-0" />,
-    },
-    {
       id: "discussion",
       label: "Discussion",
       count: `${comments.length}`,
       icon: <MessageSquare className="h-4 w-4 shrink-0" />,
     },
-    {
-      id: "audit",
-      label: "Audit",
-      count: `${auditLogs.length}`,
-      icon: <History className="h-4 w-4 shrink-0" />,
-    },
   ];
+
+  const isConfiguring = activeView === "configure";
 
   return (
     <div className="space-y-6">
@@ -279,6 +272,23 @@ export function ExperimentWorkspace({
                   <span>Export CSV</span>
                 </a>
               </Button>
+              <Button
+                asChild
+                variant={isConfiguring ? "secondary" : "outline"}
+                size="sm"
+              >
+                <Link
+                  href={
+                    isConfiguring
+                      ? `${pathname}?view=data`
+                      : `${pathname}?view=configure`
+                  }
+                  scroll={false}
+                >
+                  <Settings2 className="h-4 w-4" />
+                  <span>{isConfiguring ? "Back to Data" : "Configure"}</span>
+                </Link>
+              </Button>
               <Button asChild size="sm">
                 <Link href={`/experiments/${experiment.id}/upload`}>
                   <Upload className="h-4 w-4" />
@@ -289,7 +299,7 @@ export function ExperimentWorkspace({
           }
         />
 
-        {/* URL-backed workspace tab bar */}
+        {/* URL-backed main viewer tab bar */}
         <div className="border-b border-border">
           <nav
             role="tablist"
@@ -335,6 +345,22 @@ export function ExperimentWorkspace({
 
       {/* Active view content */}
       <div role="tabpanel" aria-label={`${activeView} workspace view`}>
+        {activeView === "data" ? (
+          <div className="space-y-6">
+            <ExperimentSheetView
+              experimentId={experiment.id}
+              sheet={sheet}
+              profiles={profiles}
+              highlightedId={highlightedId}
+            />
+            <ExperimentChart
+              samples={samples}
+              measurements={measurements}
+              results={results}
+            />
+          </div>
+        ) : null}
+
         {activeView === "overview" ? (
           <ExperimentOverview
             experimentId={experiment.id}
@@ -355,38 +381,11 @@ export function ExperimentWorkspace({
           />
         ) : null}
 
-        {activeView === "data" ? (
-          <div className="space-y-6">
-            <ExperimentSheetView
-              experimentId={experiment.id}
-              sheet={sheet}
-              highlightedId={highlightedId}
-            />
-            <ExperimentChart
-              samples={samples}
-              measurements={measurements}
-              results={results}
-            />
-          </div>
-        ) : null}
-
         {activeView === "files" ? (
           <UploadList
             experimentId={experiment.id}
             uploads={uploads}
             profiles={profiles}
-          />
-        ) : null}
-
-        {activeView === "setup" ? (
-          <ExperimentSetup
-            experimentId={experiment.id}
-            ownerName={owner?.name ?? "Unassigned"}
-            samples={samples}
-            measurements={measurements}
-            expectations={expectations}
-            profiles={profiles}
-            userRole={userRole}
           />
         ) : null}
 
@@ -404,15 +403,26 @@ export function ExperimentWorkspace({
           />
         ) : null}
 
-        {activeView === "audit" ? (
-          <AuditHistory
-            logs={auditLogs}
-            profiles={profiles}
-            experiment={experiment}
-            samples={samples}
-            measurements={measurements}
-            uploads={uploads}
-          />
+        {activeView === "configure" ? (
+          <div className="space-y-6">
+            <ExperimentSetup
+              experimentId={experiment.id}
+              ownerName={owner?.name ?? "Unassigned"}
+              samples={samples}
+              measurements={measurements}
+              expectations={expectations}
+              profiles={profiles}
+              userRole={userRole}
+            />
+            <AuditHistory
+              logs={auditLogs}
+              profiles={profiles}
+              experiment={experiment}
+              samples={samples}
+              measurements={measurements}
+              uploads={uploads}
+            />
+          </div>
         ) : null}
       </div>
     </div>

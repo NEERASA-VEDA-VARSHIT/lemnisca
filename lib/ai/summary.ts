@@ -20,6 +20,19 @@ import type {
   VerifiedEvidenceLink,
 } from "./schemas";
 
+const UUID_REGEX =
+  /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+
+export function stripUuidsFromText(text: string): string {
+  return text
+    .replace(UUID_REGEX, "")
+    .replace(/\(\s*(?:id\s*:?\s*)?\)/gi, "")
+    .replace(/\[\s*(?:id\s*:?\s*)?\]/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:!?])/g, "$1")
+    .trim();
+}
+
 export async function generateAiSummary(input: {
   experiment: Experiment;
   samples: Sample[];
@@ -134,15 +147,19 @@ export async function generateAiSummary(input: {
         // Any unknown/hallucinated ID is silently dropped per CLAUDE.md Section 10.
       }
 
-      const limitations = [...(stmt.limitations ?? [])];
+      const limitations = (stmt.limitations ?? [])
+        .map((lim) => stripUuidsFromText(lim))
+        .filter((lim) => lim.length > 0);
       let category = stmt.category;
       if (evidence.length === 0 && category !== "interpretation") {
         category = "interpretation";
         limitations.push("No verified record link attached");
       }
 
+      const cleanedText = stripUuidsFromText(stmt.text);
+
       return {
-        text: stmt.text,
+        text: cleanedText || stmt.text,
         category,
         cited_ids: validIds,
         evidence,
@@ -159,7 +176,7 @@ export async function generateAiSummary(input: {
   return {
     model: provider.modelName,
     payload: {
-      executive_summary: rawOverview.executive_summary,
+      executive_summary: stripUuidsFromText(rawOverview.executive_summary),
       statements: verifiedStatements,
       prompt_version: OVERVIEW_PROMPT_VERSION,
       counts: {

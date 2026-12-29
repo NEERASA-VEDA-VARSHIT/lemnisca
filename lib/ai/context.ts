@@ -13,20 +13,21 @@ import { formatIst } from "@/lib/domain/time";
 
 export interface CommentContextRow {
   id: string;
-  result_id: string | null;
+  sample_label: string | null;
+  measurement_name: string | null;
   author_name: string | null;
   body: string;
-  created_at: string;
+  created_at_ist: string;
 }
 
 export interface ExperimentEvidencePackage {
   experiment: {
-    id: string;
     code: string;
     name: string;
     human_summary: string | null;
     owner_name: string | null;
   };
+  text_context: string[];
   samples: Array<{
     id: string;
     label: string;
@@ -34,7 +35,6 @@ export interface ExperimentEvidencePackage {
     sampled_at_ist: string;
   }>;
   measurements: Array<{
-    id: string;
     name: string;
     unit: string | null;
     aliases: string[];
@@ -42,9 +42,7 @@ export interface ExperimentEvidencePackage {
   }>;
   confirmed_results: Array<{
     id: string;
-    sample_id: string;
     sample_label: string;
-    measurement_id: string;
     measurement_name: string;
     raw_value: number | null;
     dilution: number;
@@ -52,12 +50,10 @@ export interface ExperimentEvidencePackage {
     value_text: string | null;
     unit: string | null;
     flagged: boolean;
-    upload_id: string | null;
+    source_filename: string | null;
   }>;
   gaps: Array<{
-    sample_id: string;
     sample_label: string;
-    measurement_id: string;
     measurement_name: string;
     status: "missing" | "pending";
     contact_name: string | null;
@@ -96,6 +92,8 @@ export function buildExperimentEvidencePackage(input: {
   const profileMap = new Map(input.profiles.map((p) => [p.id, p.name]));
   const sampleMap = new Map(input.samples.map((s) => [s.id, s]));
   const measMap = new Map(input.measurements.map((m) => [m.id, m]));
+  const uploadMap = new Map(input.uploads.map((u) => [u.id, u]));
+  const resultMap = new Map(input.results.map((r) => [r.id, r]));
 
   const sheet = buildSheet({
     experiment: input.experiment,
@@ -113,9 +111,7 @@ export function buildExperimentEvidencePackage(input: {
       const cell = row.cells[meas.id];
       if (cell.status === "missing" || cell.status === "pending") {
         gaps.push({
-          sample_id: row.sample.id,
           sample_label: row.sample.label,
-          measurement_id: meas.id,
           measurement_name: meas.name,
           status: cell.status,
           contact_name: cell.contact.contactName,
@@ -124,9 +120,51 @@ export function buildExperimentEvidencePackage(input: {
     }
   }
 
+  const confirmedResults = input.results
+    .filter((r) => r.is_primary)
+    .map((r) => ({
+      id: r.id,
+      sample_label: sampleMap.get(r.sample_id)?.label ?? "Unknown sample",
+      measurement_name:
+        measMap.get(r.measurement_id)?.name ?? "Unknown measurement",
+      raw_value: r.raw_value,
+      dilution: r.dilution,
+      value: r.value,
+      value_text: r.value_text,
+      unit: r.unit,
+      flagged: r.flagged,
+      source_filename: r.upload_id
+        ? uploadMap.get(r.upload_id)?.filename ?? null
+        : null,
+    }));
+
+  const textContext: string[] = [
+    `Experiment ${input.experiment.code}: ${input.experiment.name}`,
+    ...sheet.rows.map(
+      ({ sample }) =>
+        `Sample ${sample.label} (vessel: ${sample.vessel ?? "unassigned"}, sampled_at: ${
+          sample.sampled_at ? formatIst(sample.sampled_at) : "Unknown"
+        })`
+    ),
+    ...confirmedResults.map((r) => {
+      const val =
+        r.value !== null
+          ? `${r.value}${r.unit ? ` ${r.unit}` : ""}`
+          : r.value_text ?? "—";
+      const src = r.source_filename ? ` from ${r.source_filename}` : "";
+      const flagNote = r.flagged ? " [flagged]" : "";
+      return `Result: Sample ${r.sample_label} · ${r.measurement_name} = ${val}${src}${flagNote}`;
+    }),
+    ...gaps.map(
+      (g) =>
+        `Gap (${g.status}): Sample ${g.sample_label} · ${g.measurement_name} (contact: ${
+          g.contact_name ?? "unassigned"
+        })`
+    ),
+  ];
+
   return {
     experiment: {
-      id: input.experiment.id,
       code: input.experiment.code,
       name: input.experiment.name,
       human_summary: input.experiment.human_summary,
@@ -134,6 +172,7 @@ export function buildExperimentEvidencePackage(input: {
         ? profileMap.get(input.experiment.owner_id) ?? null
         : null,
     },
+    text_context: textContext,
     samples: sheet.rows.map(({ sample }) => ({
       id: sample.id,
       label: sample.label,
@@ -141,28 +180,12 @@ export function buildExperimentEvidencePackage(input: {
       sampled_at_ist: sample.sampled_at ? formatIst(sample.sampled_at) : "Unknown",
     })),
     measurements: input.measurements.map((m) => ({
-      id: m.id,
       name: m.name,
       unit: m.unit,
       aliases: m.aliases,
       due_hours: m.due_hours,
     })),
-    confirmed_results: input.results
-      .filter((r) => r.is_primary)
-      .map((r) => ({
-        id: r.id,
-        sample_id: r.sample_id,
-        sample_label: sampleMap.get(r.sample_id)?.label ?? r.sample_id,
-        measurement_id: r.measurement_id,
-        measurement_name: measMap.get(r.measurement_id)?.name ?? r.measurement_id,
-        raw_value: r.raw_value,
-        dilution: r.dilution,
-        value: r.value,
-        value_text: r.value_text,
-        unit: r.unit,
-        flagged: r.flagged,
-        upload_id: r.upload_id,
-      })),
+    confirmed_results: confirmedResults,
     gaps,
     uploads: input.uploads.map((u) => {
       const sug = input.suggestionsByUploadId?.get(u.id);
@@ -177,12 +200,20 @@ export function buildExperimentEvidencePackage(input: {
         unresolved_questions: sug?.payload.unresolvedQuestions ?? [],
       };
     }),
-    comments: (input.comments ?? []).map((c) => ({
-      id: c.id,
-      result_id: c.result_id,
-      author_name: c.author_id ? profileMap.get(c.author_id) ?? null : null,
-      body: c.body,
-      created_at: c.created_at,
-    })),
+    comments: (input.comments ?? []).map((c) => {
+      const linked = c.result_id ? resultMap.get(c.result_id) : undefined;
+      return {
+        id: c.id,
+        sample_label: linked
+          ? sampleMap.get(linked.sample_id)?.label ?? null
+          : null,
+        measurement_name: linked
+          ? measMap.get(linked.measurement_id)?.name ?? null
+          : null,
+        author_name: c.author_id ? profileMap.get(c.author_id) ?? null : null,
+        body: c.body,
+        created_at_ist: formatIst(c.created_at),
+      };
+    }),
   };
 }
