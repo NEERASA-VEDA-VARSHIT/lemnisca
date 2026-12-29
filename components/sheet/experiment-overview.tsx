@@ -27,6 +27,7 @@ import type {
 } from "@/lib/db/types";
 import { formatActivityEvent } from "@/lib/domain/activity";
 import type { CellStatus } from "@/lib/domain/status";
+import { stripUuidsFromText } from "@/lib/domain/text";
 import { formatIst } from "@/lib/domain/time";
 import {
   generateExperimentSummary,
@@ -70,14 +71,7 @@ const CATEGORY_STYLE: Record<string, CSSProperties> = {
 };
 
 function sanitizeDisplayText(text: string): string {
-  return text
-    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "")
-    .replace(/\(\s*(?:id\s*:?\s*)?\)/gi, "")
-    .replace(/\[\s*(?:id\s*:?\s*)?\]/gi, "")
-    .replace(/&nearr;/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .replace(/\s+([,.;:!?])/g, "$1")
-    .trim();
+  return stripUuidsFromText(text.replace(/&nearr;/gi, ""));
 }
 
 export function ExperimentOverview({

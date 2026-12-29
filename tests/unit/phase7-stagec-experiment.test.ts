@@ -3,7 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { normalizeWorkspaceView } from "@/lib/domain/workspace";
 
-describe("Phase 7 Stage C experiment workspace invariants", () => {
+describe("Phase 7 Stage C & Part 3 experiment workspace invariants", () => {
   it("normalizes workspace view query params with data default and configure consolidation", () => {
     expect(normalizeWorkspaceView(undefined)).toBe("data");
     expect(normalizeWorkspaceView(null)).toBe("data");
@@ -28,6 +28,7 @@ describe("Phase 7 Stage C experiment workspace invariants", () => {
       "components/experiments/experiment-workspace.tsx",
       "components/experiments/experiment-setup.tsx",
       "components/experiments/samples-panel.tsx",
+      "components/sheet/compact-ai-overview.tsx",
       "components/sheet/experiment-overview.tsx",
       "components/sheet/experiment-sheet.tsx",
       "components/sheet/status-badge.tsx",
@@ -52,14 +53,26 @@ describe("Phase 7 Stage C experiment workspace invariants", () => {
     expect(overview).toContain("Authoritative");
     expect(overview).toContain("AI draft");
     expect(overview).toContain("sanitizeDisplayText");
+
+    const compactAi = fs.readFileSync(
+      path.resolve(process.cwd(), "components/sheet/compact-ai-overview.tsx"),
+      "utf8"
+    );
+    expect(compactAi).toContain("AI draft");
+    expect(compactAi).toContain("Outdated");
+    expect(compactAi).toContain("line-clamp-3");
+    expect(compactAi).toContain("View evidence");
+    expect(compactAi).not.toContain("generateExperimentSummary");
+    expect(compactAi).not.toContain("@/lib/ai/summary");
   });
 
-  it("separates viewer tabs from Configure + Audit and cleans up sheet cells with missing-cell shortcuts", () => {
+  it("implements sticky header+sample, icon source link, hover/focus/touch Flag, and plain-language history", () => {
     const workspace = fs.readFileSync(
       path.resolve(process.cwd(), "components/experiments/experiment-workspace.tsx"),
       "utf8"
     );
     expect(workspace).toContain("Configure");
+    expect(workspace).toContain("<CompactAiOverview");
     expect(workspace).toContain("<ExperimentSetup");
     expect(workspace).toContain("<AuditHistory");
 
@@ -67,12 +80,17 @@ describe("Phase 7 Stage C experiment workspace invariants", () => {
       path.resolve(process.cwd(), "components/sheet/experiment-sheet.tsx"),
       "utf8"
     );
+    expect(sheet).toContain("sticky top-0");
     expect(sheet).toContain("sticky left-0");
     expect(sheet).toContain("font-scientific");
+    expect(sheet).toContain("<Tooltip content={sourceLabel}");
+    expect(sheet).toContain("aria-label={sourceLabel}");
+    expect(sheet).toContain("<FileText");
     expect(sheet).not.toContain("#{primary.id.slice(0, 6)}");
-    expect(sheet).toContain(
-      'cell.status === "pending" ||\n                          cell.status === "missing" ||\n                          cell.status === "flagged"'
-    );
+    expect(sheet).toContain("Dilution {primary.dilution}");
+    expect(sheet).toContain('role="menu"');
+    expect(sheet).toContain('role="menuitem"');
+    expect(sheet).toContain("group-hover/row:opacity-100");
     expect(sheet).toContain("Change contact");
     expect(sheet).toContain("Not needed");
 

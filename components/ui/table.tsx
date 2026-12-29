@@ -1,9 +1,18 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-export function Table({ className, ...props }: React.ComponentProps<"table">) {
+export function Table({
+  className,
+  wrapperClassName,
+  ...props
+}: React.ComponentProps<"table"> & { wrapperClassName?: string }) {
   return (
-    <div className="relative w-full overflow-x-auto rounded-md border border-border">
+    <div
+      className={cn(
+        "relative w-full overflow-x-auto rounded-md border border-border",
+        wrapperClassName
+      )}
+    >
       <table
         className={cn("w-full caption-bottom text-sm tabular-nums", className)}
         {...props}

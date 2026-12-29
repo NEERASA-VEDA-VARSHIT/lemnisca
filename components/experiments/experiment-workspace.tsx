@@ -36,6 +36,7 @@ import {
 import { ExperimentChart } from "@/components/chart/experiment-chart";
 import { ExperimentSetup } from "@/components/experiments/experiment-setup";
 import { AuditHistory } from "@/components/sheet/audit-history";
+import { CompactAiOverview } from "@/components/sheet/compact-ai-overview";
 import {
   ExperimentComments,
   type ExperimentCommentItem,
@@ -346,11 +347,16 @@ export function ExperimentWorkspace({
       {/* Active view content */}
       <div role="tabpanel" aria-label={`${activeView} workspace view`}>
         {activeView === "data" ? (
-          <div className="space-y-6">
+          <div className="space-y-4">
+            <CompactAiOverview
+              latestSummary={latestSummary}
+              onViewEvidence={() => navigateToView("overview")}
+            />
             <ExperimentSheetView
               experimentId={experiment.id}
               sheet={sheet}
               profiles={profiles}
+              uploads={uploads}
               highlightedId={highlightedId}
             />
             <ExperimentChart
