@@ -52,6 +52,11 @@ describe("Phase 7 Stage C & Part 3 experiment workspace invariants", () => {
     expect(overview).not.toContain("{ev.label} &nearr;");
     expect(overview).toContain("Authoritative");
     expect(overview).toContain("AI draft");
+    expect(overview).toContain("Needs attention");
+    expect(overview).toContain("Nothing needs attention");
+    expect(overview).toContain("No AI draft generated yet");
+    expect(overview).not.toContain("Data sheet summary");
+    expect(overview).not.toContain("Recent audit activity");
     expect(overview).toContain("sanitizeDisplayText");
 
     const compactAi = fs.readFileSync(

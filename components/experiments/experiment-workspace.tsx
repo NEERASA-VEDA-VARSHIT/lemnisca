@@ -372,19 +372,8 @@ export function ExperimentWorkspace({
             experimentId={experiment.id}
             humanSummary={experiment.human_summary}
             latestSummary={latestSummary}
-            uploads={uploads}
-            samplesCount={samples.length}
-            measurementsCount={measurements.length}
-            confirmedCount={confirmedCount}
-            sheetCounts={sheet.counts}
-            expectations={expectations}
-            measurements={measurements}
-            auditLogs={auditLogs}
-            profiles={profiles}
-            samples={samples}
-            results={results}
+            sheet={sheet}
             aiEnabled={aiEnabled}
-            onNavigateView={navigateToView}
             onAnchorJump={handleAnchorJump}
           />
         ) : null}
