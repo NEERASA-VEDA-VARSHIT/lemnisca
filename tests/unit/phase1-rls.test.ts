@@ -1,19 +1,15 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { ALL_TABLES, MADE_UP_SAMPLES } from "../fixtures/phase1";
+import {
+  createLiveTestClients,
+  getLiveTestDbConfig,
+} from "../fixtures/live-db";
 import { finalValue } from "@/lib/domain/dilution";
 import { isAiEnabled } from "@/lib/ai/client";
 
-function loadLocalEnv() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (fs.existsSync(envPath) && typeof process.loadEnvFile === "function") {
-    process.loadEnvFile(envPath);
-  }
-}
-
-loadLocalEnv();
+const liveDbReady = Boolean(getLiveTestDbConfig());
 
 describe("Phase 1 schema, security, and offline-AI invariants", () => {
   it("migration enables RLS on every table and blocks members from changing their own role", () => {
@@ -45,21 +41,10 @@ describe("Phase 1 schema, security, and offline-AI invariants", () => {
     process.env.AI_ENABLED = prev;
   });
 
-  it(
-    "signed-out anon client sees 0 rows across all tables on hosted Supabase",
+  it.skipIf(!liveDbReady)(
+    "signed-out anon client sees 0 rows across all tables on test Supabase (requires TEST_SUPABASE_*)",
     async () => {
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-      if (!url || !anonKey) {
-        throw new Error(
-          "Missing NEXT_PUBLIC_SUPABASE_URL or NEXT_PUBLIC_SUPABASE_ANON_KEY for live Phase 1 check"
-        );
-      }
-
-      const anon = createClient(url, anonKey, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
+      const { anon } = createLiveTestClients();
 
       const results = await Promise.all(
         ALL_TABLES.map(async (table) => {

@@ -1,66 +1,25 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
+import {
+  getLiveTestDbConfig,
+  signInLiveTestUser,
+} from "../fixtures/live-db";
 
-function loadLocalEnv() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (fs.existsSync(envPath) && typeof process.loadEnvFile === "function") {
-    process.loadEnvFile(envPath);
-  }
-}
+const liveDbReady = Boolean(getLiveTestDbConfig());
 
-loadLocalEnv();
-
-async function signInUser(email: string): Promise<{
-  client: SupabaseClient;
-  admin: SupabaseClient;
-  userId: string;
-}> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !anonKey || !serviceKey) {
-    throw new Error("Missing Supabase env vars in .env.local");
-  }
-
-  const admin = createClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const { data: linkData, error: linkErr } =
-    await admin.auth.admin.generateLink({
-      type: "magiclink",
-      email,
-    });
-  if (linkErr || !linkData.properties?.hashed_token) {
-    throw linkErr ?? new Error(`Could not generate magiclink for ${email}`);
-  }
-
-  const client = createClient(url, anonKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-  const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
-    token_hash: linkData.properties.hashed_token,
-    type: "magiclink",
-  });
-  if (verifyErr || !verifyData.user) {
-    throw verifyErr ?? new Error(`Could not verify magiclink for ${email}`);
-  }
-
-  return { client, admin, userId: verifyData.user.id };
-}
-
-describe("Phase 6 live comments RLS, audit trigger, and stale summary trigger", () => {
-  it(
-    "allows authenticated comments, blocks spoofing/deleting other members' comments, audits, and marks summaries stale",
-    async () => {
-      const { client: arjun, admin, userId: arjunId } = await signInUser(
-        "arjun.member@demo.lab.local"
-      );
-      const { client: priya, userId: priyaId } = await signInUser(
-        "priya.member@demo.lab.local"
-      );
+describe.skipIf(!liveDbReady)(
+  "Phase 6 live comments RLS, audit trigger, and stale summary trigger (requires TEST_SUPABASE_*)",
+  () => {
+    it(
+      "allows authenticated comments, blocks spoofing/deleting other members' comments, audits, and marks summaries stale",
+      async () => {
+        const {
+          client: arjun,
+          admin,
+          userId: arjunId,
+        } = await signInLiveTestUser("arjun.member@demo.lab.local");
+        const { client: priya, userId: priyaId } = await signInLiveTestUser(
+          "priya.member@demo.lab.local"
+        );
 
       const { data: exp } = await admin
         .from("experiments")

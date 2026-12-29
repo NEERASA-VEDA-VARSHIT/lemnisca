@@ -1,61 +1,22 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
+import {
+  getLiveTestDbConfig,
+  signInLiveTestUser,
+} from "../fixtures/live-db";
 
-function loadLocalEnv() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (fs.existsSync(envPath) && typeof process.loadEnvFile === "function") {
-    process.loadEnvFile(envPath);
-  }
-}
+const liveDbReady = Boolean(getLiveTestDbConfig());
 
-loadLocalEnv();
-
-async function getMemberAndAdmin(): Promise<{
-  member: SupabaseClient;
-  admin: SupabaseClient;
-  memberId: string;
-}> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !anonKey || !serviceKey) {
-    throw new Error("Missing Supabase env vars in .env.local");
-  }
-
-  const admin = createClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const { data: linkData, error: linkErr } =
-    await admin.auth.admin.generateLink({
-      type: "magiclink",
-      email: "arjun.member@demo.lab.local",
-    });
-  if (linkErr || !linkData.properties?.hashed_token) {
-    throw linkErr ?? new Error("Could not generate magiclink");
-  }
-
-  const member = createClient(url, anonKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-  const { data: verifyData, error: verifyErr } = await member.auth.verifyOtp({
-    token_hash: linkData.properties.hashed_token,
-    type: "magiclink",
-  });
-  if (verifyErr || !verifyData.user) {
-    throw verifyErr ?? new Error("Could not verify magiclink");
-  }
-
-  return { member, admin, memberId: verifyData.user.id };
-}
-
-describe("Phase 3 live audit triggers, expectations uniqueness, and audit immutability", () => {
-  it(
-    "creates audit records on result and expectation changes and blocks member audit tampering",
-    async () => {
-      const { member, admin, memberId } = await getMemberAndAdmin();
+describe.skipIf(!liveDbReady)(
+  "Phase 3 live audit triggers, expectations uniqueness, and audit immutability (requires TEST_SUPABASE_*)",
+  () => {
+    it(
+      "creates audit records on result and expectation changes and blocks member audit tampering",
+      async () => {
+        const {
+          client: member,
+          admin,
+          userId: memberId,
+        } = await signInLiveTestUser("arjun.member@demo.lab.local");
 
       const { data: exp } = await admin
         .from("experiments")

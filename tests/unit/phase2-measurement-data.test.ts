@@ -1,50 +1,22 @@
-import fs from "node:fs";
-import path from "node:path";
-import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
+import {
+  getLiveTestDbConfig,
+  signInLiveTestUser,
+} from "../fixtures/live-db";
 import type { Measurement, Sample } from "@/lib/db/types";
 import { parsePastedResults } from "@/lib/parsers/paste";
 
-function loadLocalEnv() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (fs.existsSync(envPath) && typeof process.loadEnvFile === "function") {
-    process.loadEnvFile(envPath);
-  }
-}
+const liveDbReady = Boolean(getLiveTestDbConfig());
 
-loadLocalEnv();
-
-describe("Phase 2 check: add a measurement as data with zero code changes", () => {
-  it(
-    "newly created measurement is immediately usable for paste parsing and confirm_results",
-    async () => {
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-      const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-      if (!url || !anonKey || !serviceKey) {
-        throw new Error("Missing Supabase env vars in .env.local");
-      }
-
-      const admin = createClient(url, serviceKey, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
-
-      const { data: linkData, error: linkErr } =
-        await admin.auth.admin.generateLink({
-          type: "magiclink",
-          email: "priya.member@demo.lab.local",
-        });
-      if (linkErr || !linkData.properties?.hashed_token) {
-        throw linkErr ?? new Error("Could not generate magiclink");
-      }
-
-      const member = createClient(url, anonKey, {
-        auth: { autoRefreshToken: false, persistSession: false },
-      });
-      await member.auth.verifyOtp({
-        token_hash: linkData.properties.hashed_token,
-        type: "magiclink",
-      });
+describe.skipIf(!liveDbReady)(
+  "Phase 2 check: add a measurement as data with zero code changes (requires TEST_SUPABASE_*)",
+  () => {
+    it(
+      "newly created measurement is immediately usable for paste parsing and confirm_results",
+      async () => {
+        const { client: member, admin } = await signInLiveTestUser(
+          "priya.member@demo.lab.local"
+        );
 
       // 1. Add a brand-new measurement row directly in DB (no code change)
       const measName = `Acetate-${Date.now()}`;

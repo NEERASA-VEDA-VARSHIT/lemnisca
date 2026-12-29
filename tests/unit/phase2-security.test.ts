@@ -1,82 +1,32 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
+import {
+  createLiveTestClients,
+  getLiveTestDbConfig,
+  signInLiveTestUser,
+} from "../fixtures/live-db";
 
-function loadLocalEnv() {
-  const envPath = path.resolve(process.cwd(), ".env.local");
-  if (fs.existsSync(envPath) && typeof process.loadEnvFile === "function") {
-    process.loadEnvFile(envPath);
-  }
-}
+const liveDbReady = Boolean(getLiveTestDbConfig());
 
-loadLocalEnv();
+describe.skipIf(!liveDbReady)(
+  "Phase 2 live RLS, signup, and primary-result checks (requires TEST_SUPABASE_*)",
+  () => {
+    let cachedMember: { client: SupabaseClient; userId: string } | null = null;
 
-function getClients() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!url || !anonKey || !serviceKey) {
-    throw new Error("Missing Supabase env vars in .env.local");
-  }
-  const anon = createClient(url, anonKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-  const admin = createClient(url, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-  return { url, anonKey, anon, admin };
-}
-
-async function signInAsEmail(
-  url: string,
-  anonKey: string,
-  admin: SupabaseClient,
-  email: string
-): Promise<{ client: SupabaseClient; userId: string }> {
-  const { data: linkData, error: linkErr } = await admin.auth.admin.generateLink({
-    type: "magiclink",
-    email,
-  });
-  if (linkErr || !linkData.properties?.hashed_token) {
-    throw linkErr ?? new Error(`Could not generate magiclink for ${email}`);
-  }
-
-  const client = createClient(url, anonKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
-
-  const { data: verifyData, error: verifyErr } = await client.auth.verifyOtp({
-    token_hash: linkData.properties.hashed_token,
-    type: "magiclink",
-  });
-  if (verifyErr || !verifyData.user) {
-    throw verifyErr ?? new Error(`Could not verify magiclink for ${email}`);
-  }
-
-  return { client, userId: verifyData.user.id };
-}
-
-describe("Phase 2 live RLS, signup, and primary-result checks", () => {
-  let cachedMember: { client: SupabaseClient; userId: string } | null = null;
-
-  async function getMemberSession() {
-    if (cachedMember) return cachedMember;
-    const { url, anonKey, admin } = getClients();
-    cachedMember = await signInAsEmail(
-      url,
-      anonKey,
-      admin,
-      "arjun.member@demo.lab.local"
-    );
-    return cachedMember;
-  }
+    async function getMemberSession() {
+      if (cachedMember) return cachedMember;
+      const { client, userId } = await signInLiveTestUser(
+        "arjun.member@demo.lab.local"
+      );
+      cachedMember = { client, userId };
+      return cachedMember;
+    }
 
   it(
     "signed-in member can read seeded data but cannot change own role, edit measurements, or delete core rows",
     async () => {
-      const { admin } = getClients();
+      const { admin } = createLiveTestClients();
       const { client: member, userId } = await getMemberSession();
 
       // 1. Can read seeded data
@@ -173,7 +123,7 @@ describe("Phase 2 live RLS, signup, and primary-result checks", () => {
   it(
     "rejects anonymous public sign-up",
     async () => {
-      const { anon } = getClients();
+      const { anon } = createLiveTestClients();
       const randomEmail = `uninvited.${crypto.randomBytes(6).toString("hex")}@example.com`;
       const randomPass = crypto.randomBytes(18).toString("base64url");
 
@@ -191,7 +141,7 @@ describe("Phase 2 live RLS, signup, and primary-result checks", () => {
   it(
     "confirm_results and set_primary_result swap primary result atomically in one transaction",
     async () => {
-      const { admin } = getClients();
+      const { admin } = createLiveTestClients();
       const { client: member } = await getMemberSession();
 
       const { data: exp } = await admin
