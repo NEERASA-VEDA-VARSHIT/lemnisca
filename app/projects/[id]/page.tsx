@@ -25,8 +25,7 @@ export default async function ProjectDetailPage({
     experiments,
     profiles,
     statsByExperiment,
-    latestSummaryByExperiment,
-    aiEnabled,
+    projectOverviews,
   } = await getProjectDetail(id);
   if (!project) notFound();
 
@@ -147,12 +146,7 @@ export default async function ProjectDetailPage({
           </div>
         </section>
 
-        <ProjectAiOverview
-          projectId={project.id}
-          experiments={experiments}
-          latestSummaryByExperiment={latestSummaryByExperiment}
-          aiEnabled={aiEnabled}
-        />
+        <ProjectAiOverview projectOverviews={projectOverviews} />
 
         <ExperimentsBrowser
           experiments={experiments}

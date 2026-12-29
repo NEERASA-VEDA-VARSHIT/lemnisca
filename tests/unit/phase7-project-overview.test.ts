@@ -1,27 +1,18 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AiProvider } from "@/lib/ai/client";
-import { generateProjectAiSummary } from "@/lib/ai/project-summary";
+import { buildProjectExperimentOverviews } from "@/lib/ai/facts";
+import { OVERVIEW_PROMPT_VERSION } from "@/lib/ai/prompts/summary";
 import type {
   Experiment,
   ExpectationRow,
   Measurement,
   Profile,
-  Project,
   ResultRow,
   Sample,
   SummaryRow,
   UploadRow,
 } from "@/lib/db/types";
-
-const PROJECT: Project = {
-  id: "proj-1",
-  name: "Demo Fermentation Project",
-  description: "Cross-experiment project test.",
-  created_by: "u-1",
-  created_at: "2026-12-01T00:00:00Z",
-};
 
 const PROFILES: Profile[] = [
   { id: "u-1", name: "Maya Admin", role: "admin" },
@@ -47,6 +38,15 @@ const EXPERIMENTS: Experiment[] = [
     human_summary: null,
     created_at: "2026-12-02T00:00:00Z",
   },
+  {
+    id: "exp-3",
+    project_id: "proj-1",
+    code: "E003",
+    name: "No Draft Yet Run",
+    owner_id: "u-2",
+    human_summary: null,
+    created_at: "2026-12-03T00:00:00Z",
+  },
 ];
 
 const SAMPLES: Sample[] = [
@@ -64,6 +64,22 @@ const SAMPLES: Sample[] = [
     label: "B10",
     vessel: "BR1",
     sampled_at: "2026-12-02T04:00:00Z",
+    extra: {},
+  },
+  {
+    id: "s-3a",
+    experiment_id: "exp-3",
+    label: "C1",
+    vessel: "F3",
+    sampled_at: "2026-12-03T00:00:00Z",
+    extra: {},
+  },
+  {
+    id: "s-3b",
+    experiment_id: "exp-3",
+    label: "C2",
+    vessel: "F3",
+    sampled_at: "2026-12-03T04:00:00Z",
     extra: {},
   },
 ];
@@ -104,6 +120,38 @@ const RESULTS: ResultRow[] = [
     created_by: "u-1",
     created_at: "2026-12-01T06:00:00Z",
   },
+  {
+    id: "res-3a",
+    sample_id: "s-3a",
+    measurement_id: "m-od",
+    raw_value: 0.5,
+    dilution: 1,
+    value: 0.5,
+    value_text: null,
+    unit: "AU",
+    upload_id: null,
+    is_primary: true,
+    flagged: false,
+    extra: {},
+    created_by: "u-2",
+    created_at: "2026-12-03T01:00:00Z",
+  },
+  {
+    id: "res-3b",
+    sample_id: "s-3b",
+    measurement_id: "m-od",
+    raw_value: 1.5,
+    dilution: 1,
+    value: 1.5,
+    value_text: null,
+    unit: "AU",
+    upload_id: null,
+    is_primary: true,
+    flagged: false,
+    extra: {},
+    created_by: "u-2",
+    created_at: "2026-12-03T05:00:00Z",
+  },
 ];
 
 const EXPECTATIONS: ExpectationRow[] = [
@@ -125,101 +173,53 @@ const EXPECTATIONS: ExpectationRow[] = [
   },
 ];
 
-const UPLOADS: UploadRow[] = [
-  {
-    id: "up-1",
-    experiment_id: "exp-1",
-    path: "proj-1/exp-1/run1.csv",
-    filename: "run1.csv",
-    mime: "text/csv",
-    sha256: "abc",
-    size_bytes: 120,
-    uploader_id: "u-1",
-    state: "confirmed",
-    error: null,
-    created_at: "2026-12-01T05:00:00Z",
-  },
-];
+const UPLOADS: UploadRow[] = [];
 
 const LATEST_SUMMARIES: Record<string, SummaryRow> = {
   "exp-1": {
     id: "sum-1",
     experiment_id: "exp-1",
-    model: "gemini-2.5-flash",
+    model: "gemini-3.5-flash-lite",
     stale: false,
     created_at: "2026-12-01T07:00:00Z",
     sentences: {
+      headline: "E001 OD600 in sample 4.1 is flagged (550e8400-e29b-41d4-a716-446655440000).",
       executive_summary: "E001 shows elevated OD600 in sample 4.1.",
-      prompt_version: "v1",
+      prompt_version: OVERVIEW_PROMPT_VERSION,
       counts: {
         samples: 1,
         confirmed_results: 1,
-        uploads: 1,
+        uploads: 0,
         missing_gaps: 0,
         flagged_results: 1,
       },
-      statements: [
-        {
-          text: "Sample 4.1 reached 0.9 AU.",
-          category: "observation",
-          cited_ids: ["res-1"],
-          evidence: [
-            {
-              id: "res-1",
-              kind: "result",
-              label: "4.1 · OD600",
-              href: "/experiments/exp-1?view=data#cell-s-1-m-od",
-            },
-          ],
-          limitations: [],
-        },
-      ],
+      statements: [],
+    },
+  },
+  "exp-2": {
+    id: "sum-2",
+    experiment_id: "exp-2",
+    model: "gemini-2.5-flash",
+    stale: false,
+    created_at: "2026-12-02T07:00:00Z",
+    sentences: {
+      executive_summary: "Legacy prompt summary for E002.",
+      prompt_version: "overview-v2",
+      counts: {
+        samples: 1,
+        confirmed_results: 0,
+        uploads: 0,
+        missing_gaps: 1,
+        flagged_results: 0,
+      },
+      statements: [],
     },
   },
 };
 
-function makeMockProvider(enabled = true): AiProvider {
-  return {
-    modelName: "gemini-mock",
-    isEnabled: () => enabled,
-    async extractDocument() {
-      throw new Error("not used");
-    },
-    async generateOverview({ contextJson }) {
-      expect(contextJson).toContain("Demo Fermentation Project");
-      expect(contextJson).toContain("E001");
-      expect(contextJson).toContain("E002");
-      return {
-        executive_summary:
-          "Project summary across 550e8400-e29b-41d4-a716-446655440000 runs shows 1 flagged result and 1 missing Glucose measurement.",
-        statements: [
-          {
-            text: "E001 has a flagged OD600 value (11111111-1111-4111-8111-111111111111) from run1.csv.",
-            category: "warning",
-            cited_ids: [
-              "exp-1",
-              "res-1",
-              "up-1",
-              "hallucinated-id-from-other-project",
-            ],
-            limitations: ["Check raw ref 22222222-2222-4222-8222-222222222222"],
-          },
-          {
-            text: "Unlinked claim across experiments.",
-            category: "observation",
-            cited_ids: ["non-existent-id"],
-            limitations: [],
-          },
-        ],
-      };
-    },
-  };
-}
-
-describe("phase7 project AI overview", () => {
-  it("verifies cited IDs, builds cross-experiment links, strips UUIDs, and computes real counts", async () => {
-    const out = await generateProjectAiSummary({
-      project: PROJECT,
+describe("phase7 project overview (pure code, zero extra AI call)", () => {
+  it("builds one line per experiment with headline, gap count, and outdated state including old prompt version", () => {
+    const rows = buildProjectExperimentOverviews({
       experiments: EXPERIMENTS,
       samples: SAMPLES,
       measurements: MEASUREMENTS,
@@ -228,59 +228,45 @@ describe("phase7 project AI overview", () => {
       uploads: UPLOADS,
       latestSummaryByExperiment: LATEST_SUMMARIES,
       profiles: PROFILES,
-      provider: makeMockProvider(true),
-      now: new Date("2026-12-03T12:00:00Z"),
+      now: new Date("2026-12-04T00:00:00Z"),
     });
 
-    expect(out.model).toBe("gemini-mock");
-    expect(out.payload.counts).toEqual({
-      experiments: 2,
-      samples: 2,
-      confirmed_results: 1,
-      uploads: 1,
-      missing_gaps: 1,
-      flagged_results: 1,
+    expect(rows).toHaveLength(3);
+
+    // E001: current prompt version, 0 gaps, 1 flagged, UUID stripped from headline
+    expect(rows[0]).toMatchObject({
+      experimentId: "exp-1",
+      code: "E001",
+      gapCount: 0,
+      flaggedCount: 1,
+      outdated: false,
+      hasSavedSummary: true,
+    });
+    expect(rows[0].headline).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
+
+    // E002: overview-v2 must be marked outdated even if DB stale=false; 1 missing gap
+    expect(rows[1]).toMatchObject({
+      experimentId: "exp-2",
+      code: "E002",
+      gapCount: 1,
+      outdated: true,
+      hasSavedSummary: true,
+      headline: "Legacy prompt summary for E002.",
     });
 
-    expect(out.payload.executive_summary).not.toMatch(
-      /[0-9a-f]{8}-[0-9a-f]{4}-/i
-    );
-
-    const first = out.payload.statements[0];
-    expect(first.cited_ids).toEqual(["exp-1", "res-1", "up-1"]);
-    expect(first.evidence.map((e) => e.href)).toEqual([
-      "/experiments/exp-1",
-      "/experiments/exp-1?view=data#cell-s-1-m-od",
-      "/review/up-1",
-    ]);
-    expect(first.text).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
-    expect(first.limitations[0]).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/i);
-
-    // Statement with zero valid citations downgrades from observation to interpretation
-    const second = out.payload.statements[1];
-    expect(second.category).toBe("interpretation");
-    expect(second.evidence).toEqual([]);
-    expect(second.limitations).toContain("No verified record link attached");
+    // E003: no saved AI summary -> pure computed-fact headline, zero AI calls
+    expect(rows[2]).toMatchObject({
+      experimentId: "exp-3",
+      code: "E003",
+      gapCount: 0,
+      outdated: false,
+      hasSavedSummary: false,
+    });
+    expect(rows[2].headline).toContain("F3 OD600");
+    expect(rows[2].headline).toContain("+1 AU over 4 h");
   });
 
-  it("rejects project AI generation cleanly when AI_ENABLED=false", async () => {
-    await expect(
-      generateProjectAiSummary({
-        project: PROJECT,
-        experiments: EXPERIMENTS,
-        samples: SAMPLES,
-        measurements: MEASUREMENTS,
-        results: RESULTS,
-        expectations: EXPECTATIONS,
-        uploads: UPLOADS,
-        latestSummaryByExperiment: LATEST_SUMMARIES,
-        profiles: PROFILES,
-        provider: makeMockProvider(false),
-      })
-    ).rejects.toThrow("AI overview is disabled (AI_ENABLED=false).");
-  });
-
-  it("keeps ProjectAiOverview theme-aware and strictly on-demand without useEffect auto-generation", () => {
+  it("keeps ProjectAiOverview free of AI calls, useEffect, and hardcoded light-only backgrounds", () => {
     const componentPath = path.resolve(
       process.cwd(),
       "components/projects/project-ai-overview.tsx"
@@ -290,18 +276,16 @@ describe("phase7 project AI overview", () => {
     const pageSrc = readFileSync(pagePath, "utf8");
 
     expect(componentSrc).toContain("AI project overview");
-    expect(componentSrc).toContain("AI draft");
     expect(componentSrc).toContain("Outdated");
-    expect(componentSrc).toContain("Generate AI overview");
-    expect(componentSrc).toContain("No AI project overview yet");
+    expect(componentSrc).toContain("View evidence");
     expect(componentSrc).toContain("stripUuidsFromText");
+    expect(componentSrc).not.toContain("generateProjectSummary");
     expect(componentSrc).not.toContain("useEffect");
     expect(componentSrc).not.toMatch(
       /bg-(emerald|amber|red|orange|slate|blue|white)-50\b/
     );
 
     expect(pageSrc).toContain("ProjectAiOverview");
-    expect(pageSrc).toContain("latestSummaryByExperiment");
-    expect(pageSrc).toContain("aiEnabled");
+    expect(pageSrc).toContain("projectOverviews");
   });
 });

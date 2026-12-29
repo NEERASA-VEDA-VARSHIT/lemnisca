@@ -369,8 +369,13 @@ export function ExperimentWorkspace({
 
         {activeView === "overview" ? (
           <ExperimentOverview
-            experimentId={experiment.id}
-            humanSummary={experiment.human_summary}
+            experiment={experiment}
+            samples={samples}
+            measurements={measurements}
+            results={results}
+            expectations={expectations}
+            uploads={uploads}
+            profiles={profiles}
             latestSummary={latestSummary}
             sheet={sheet}
             aiEnabled={aiEnabled}

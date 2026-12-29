@@ -1,18 +1,38 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
   Bot,
   CheckCircle2,
   Sparkles,
   UserCheck,
 } from "lucide-react";
-import type { SummaryRow } from "@/lib/db/types";
+import {
+  buildFallbackOverviewFromFacts,
+  computeExperimentFacts,
+} from "@/lib/ai/facts";
+import { isSummaryOutdated } from "@/lib/ai/prompts/summary";
+import type {
+  StoredOverviewBullet,
+  StoredOverviewPayload,
+  VerifiedEvidenceLink,
+} from "@/lib/ai/schemas";
+import type {
+  ExpectationRow,
+  Experiment,
+  Measurement,
+  Profile,
+  ResultRow,
+  Sample,
+  SummaryRow,
+  UploadRow,
+} from "@/lib/db/types";
 import type { ExperimentSheet } from "@/lib/domain/sheet";
 import { stripUuidsFromText } from "@/lib/domain/text";
 import { formatIst } from "@/lib/domain/time";
@@ -31,7 +51,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Textarea } from "@/components/ui/textarea";
 
 const CATEGORY_STYLE: Record<string, CSSProperties> = {
@@ -61,29 +80,219 @@ function sanitizeDisplayText(text: string): string {
   return stripUuidsFromText(text.replace(/&nearr;/gi, ""));
 }
 
+function EvidenceChips({
+  evidence,
+  onAnchorJump,
+}: {
+  evidence: VerifiedEvidenceLink[];
+  onAnchorJump: (href: string) => void;
+}) {
+  if (evidence.length === 0) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+      <span className="text-xs text-muted-foreground">Source:</span>
+      {evidence.map((ev) => {
+        const cleanLabel = sanitizeDisplayText(ev.label);
+        if (ev.href.startsWith("#")) {
+          return (
+            <button
+              key={`${ev.kind}-${ev.id}-${ev.href}`}
+              type="button"
+              onClick={() => onAnchorJump(ev.href)}
+              className="inline-flex items-center gap-1 rounded border border-border bg-elevated px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:border-primary/50 hover:bg-accent"
+            >
+              <span>{cleanLabel}</span>
+              <ArrowUpRight className="h-3 w-3 shrink-0" />
+            </button>
+          );
+        }
+        return (
+          <Link
+            key={`${ev.kind}-${ev.id}-${ev.href}`}
+            href={ev.href}
+            className="inline-flex items-center gap-1 rounded border border-border bg-elevated px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:border-primary/50 hover:bg-accent"
+          >
+            <span>{cleanLabel}</span>
+            <ArrowUpRight className="h-3 w-3 shrink-0" />
+          </Link>
+        );
+      })}
+    </div>
+  );
+}
+
+function ConciseBulletList({
+  title,
+  bullets,
+  emptyLabel,
+  onAnchorJump,
+}: {
+  title: string;
+  bullets: StoredOverviewBullet[];
+  emptyLabel?: string;
+  onAnchorJump: (href: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        {title}
+      </h4>
+      {bullets.length === 0 ? (
+        emptyLabel ? (
+          <p className="text-xs text-muted-foreground">{emptyLabel}</p>
+        ) : null
+      ) : (
+        <ul className="space-y-2">
+          {bullets.map((b, idx) => (
+            <li
+              key={idx}
+              className="rounded-md border border-border bg-card p-3 text-sm"
+            >
+              <p className="leading-relaxed text-foreground">
+                {sanitizeDisplayText(b.text)}
+              </p>
+              <EvidenceChips evidence={b.evidence} onAnchorJump={onAnchorJump} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function StructuredOverviewBody({
+  payload,
+  hasEnoughDataForTrend,
+  onAnchorJump,
+}: {
+  payload: StoredOverviewPayload;
+  hasEnoughDataForTrend: boolean;
+  onAnchorJump: (href: string) => void;
+}) {
+  const isV3Structured =
+    Array.isArray(payload.what_changed) ||
+    Array.isArray(payload.check_before_trusting);
+
+  if (isV3Structured) {
+    const headline = sanitizeDisplayText(
+      payload.headline || payload.executive_summary
+    );
+    const whatChanged = (payload.what_changed ?? []).slice(0, 3);
+    const checkBeforeTrusting = (payload.check_before_trusting ?? []).slice(0, 2);
+
+    return (
+      <div className="space-y-4">
+        <p className="text-sm font-medium leading-relaxed text-foreground">
+          {headline}
+        </p>
+
+        <ConciseBulletList
+          title="What changed"
+          bullets={whatChanged}
+          emptyLabel={
+            hasEnoughDataForTrend
+              ? "No changes selected."
+              : "Too little unflagged timestamped data for a trend."
+          }
+          onAnchorJump={onAnchorJump}
+        />
+
+        {checkBeforeTrusting.length > 0 ? (
+          <ConciseBulletList
+            title="Check before trusting"
+            bullets={checkBeforeTrusting}
+            onAnchorJump={onAnchorJump}
+          />
+        ) : null}
+      </div>
+    );
+  }
+
+  // Legacy overview-v1 / overview-v2 format (marked Outdated above)
+  return (
+    <div className="space-y-3">
+      <p className="text-sm leading-relaxed text-foreground">
+        {sanitizeDisplayText(payload.executive_summary)}
+      </p>
+      <div className="space-y-2.5">
+        {payload.statements.map((stmt, idx) => (
+          <div
+            key={idx}
+            className="space-y-1.5 rounded-md border border-border bg-card p-3.5 text-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <p className="flex-1 leading-relaxed text-foreground">
+                {sanitizeDisplayText(stmt.text)}
+              </p>
+              <span
+                style={CATEGORY_STYLE[stmt.category] ?? CATEGORY_STYLE.summary}
+                className="inline-flex shrink-0 items-center rounded border px-2 py-0.5 text-[11px] font-medium capitalize"
+              >
+                {stmt.category}
+              </span>
+            </div>
+            <EvidenceChips evidence={stmt.evidence} onAnchorJump={onAnchorJump} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function ExperimentOverview({
-  experimentId,
-  humanSummary,
+  experiment,
+  samples,
+  measurements,
+  results,
+  expectations,
+  uploads,
+  profiles,
   latestSummary,
   sheet,
   aiEnabled,
   onAnchorJump,
 }: {
-  experimentId: string;
-  humanSummary: string | null;
+  experiment: Experiment;
+  samples: Sample[];
+  measurements: Measurement[];
+  results: ResultRow[];
+  expectations: ExpectationRow[];
+  uploads: UploadRow[];
+  profiles: Profile[];
   latestSummary: SummaryRow | null;
   sheet: ExperimentSheet;
   aiEnabled: boolean;
   onAnchorJump: (href: string) => void;
 }) {
   const router = useRouter();
-  const [notes, setNotes] = useState(humanSummary ?? "");
+  const [notes, setNotes] = useState(experiment.human_summary ?? "");
   const [savingNotes, setSavingNotes] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [generationFailedFallback, setGenerationFailedFallback] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  const facts = useMemo(
+    () =>
+      computeExperimentFacts({
+        experiment,
+        samples,
+        measurements,
+        results,
+        expectations,
+        uploads,
+        profiles,
+      }),
+    [experiment, samples, measurements, results, expectations, uploads, profiles]
+  );
+
+  const fallbackOverview = useMemo(
+    () => buildFallbackOverviewFromFacts(facts),
+    [facts]
+  );
+
   const overview = latestSummary?.sentences ?? null;
+  const outdated = isSummaryOutdated(latestSummary);
 
   const attentionCells = sheet.rows.flatMap((row) =>
     sheet.columns.flatMap((col) => {
@@ -118,7 +327,7 @@ export function ExperimentOverview({
     setSavingNotes(true);
     try {
       const res = await saveHumanSummary({
-        experimentId,
+        experimentId: experiment.id,
         humanSummary: notes,
       });
       if (!res.ok) {
@@ -135,11 +344,18 @@ export function ExperimentOverview({
   async function onGenerateOverview() {
     setError(null);
     setMessage(null);
+    setGenerationFailedFallback(false);
     setGenerating(true);
     try {
-      const res = await generateExperimentSummary({ experimentId });
+      const res = await generateExperimentSummary({
+        experimentId: experiment.id,
+      });
       if (!res.ok) {
-        setError(res.error ?? "Failed to generate AI overview");
+        setError(
+          res.error ??
+            "Failed to generate AI overview. Showing computed facts instead."
+        );
+        setGenerationFailedFallback(true);
         return;
       }
       setMessage("AI overview updated.");
@@ -149,9 +365,12 @@ export function ExperimentOverview({
     }
   }
 
+  const showFactsFallback =
+    !overview || !aiEnabled || generationFailedFallback;
+
   return (
     <div id="experiment-overview" className="grid gap-6 lg:grid-cols-12">
-      {/* Left column: Researcher summary + AI draft with evidence links */}
+      {/* Left column: Researcher summary + Concise AI / Computed facts overview */}
       <div className="space-y-6 lg:col-span-8">
         {/* 1. Researcher summary */}
         <Card>
@@ -176,7 +395,7 @@ export function ExperimentOverview({
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs">
-                  {error ? (
+                  {error && !generationFailedFallback ? (
                     <span className="text-destructive" role="alert">
                       {error}
                     </span>
@@ -193,7 +412,7 @@ export function ExperimentOverview({
           </CardContent>
         </Card>
 
-        {/* 2. AI draft with evidence links */}
+        {/* 2. AI draft / Computed facts overview */}
         <Card className="border-dashed bg-elevated/30">
           <CardHeader className="pb-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -202,12 +421,16 @@ export function ExperimentOverview({
                   <Bot className="h-4 w-4 text-muted-foreground" />
                   <CardTitle>AI-generated draft overview</CardTitle>
                   <Badge variant="neutral">AI draft</Badge>
-                  {latestSummary?.stale ? (
-                    <Badge variant="warning">Outdated — data changed</Badge>
+                  {outdated ? (
+                    <Badge variant="warning">
+                      {latestSummary?.stale
+                        ? "Outdated — data changed"
+                        : "Outdated — old prompt"}
+                    </Badge>
                   ) : null}
                 </div>
                 <CardDescription>
-                  Synthesized from confirmed results, gaps, and uploaded files. Click any evidence chip to jump to the source record.
+                  Pre-computed vessel trends and trust checks (max 80 words) with direct links to cells and files.
                 </CardDescription>
               </div>
               <Button
@@ -218,7 +441,7 @@ export function ExperimentOverview({
                 onClick={onGenerateOverview}
                 title={
                   aiEnabled
-                    ? "Generate or refresh AI overview from current experiment evidence"
+                    ? "Word pre-computed facts with AI and verify all numbers and links"
                     : "AI_ENABLED=false"
                 }
               >
@@ -238,112 +461,80 @@ export function ExperimentOverview({
                   Generated {formatIst(latestSummary.created_at)}
                   {latestSummary.model ? ` · ${latestSummary.model}` : ""}
                 </span>
-              ) : null}
+              ) : (
+                <span>No AI draft generated yet</span>
+              )}
               {!aiEnabled ? (
                 <span>
-                  AI generation disabled (<code>AI_ENABLED=false</code>)
+                  AI off (<code>AI_ENABLED=false</code>) — showing computed facts
                 </span>
               ) : null}
             </div>
           </CardHeader>
 
           <CardContent className="space-y-4">
-            {overview ? (
-              <>
-                <p className="text-sm leading-relaxed text-foreground">
-                  {sanitizeDisplayText(overview.executive_summary)}
-                </p>
-                <p className="font-scientific text-xs text-muted-foreground">
-                  Context snapshot: {overview.counts.confirmed_results} confirmed result(s) ·{" "}
-                  {overview.counts.uploads} file(s) · {overview.counts.samples} sample(s)
-                  {overview.counts.missing_gaps > 0
-                    ? ` · ${overview.counts.missing_gaps} overdue gap(s)`
-                    : ""}
-                </p>
+            {error && generationFailedFallback ? (
+              <p
+                className="rounded-md border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-3 py-2 text-xs text-[var(--status-missing-fg)]"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
 
-                <div className="space-y-2.5">
-                  {overview.statements.map((stmt, idx) => (
-                    <div
-                      key={idx}
-                      className="space-y-2 rounded-md border border-border bg-card p-3.5 text-sm"
-                    >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <p className="flex-1 leading-relaxed text-foreground">
-                          {sanitizeDisplayText(stmt.text)}
-                        </p>
-                        <span
-                          style={CATEGORY_STYLE[stmt.category] ?? CATEGORY_STYLE.summary}
-                          className="inline-flex shrink-0 items-center rounded border px-2 py-0.5 text-[11px] font-medium capitalize"
-                        >
-                          {stmt.category}
-                        </span>
-                      </div>
-
-                      {stmt.evidence.length > 0 ? (
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                          <span className="text-xs text-muted-foreground">
-                            Evidence:
-                          </span>
-                          {stmt.evidence.map((ev) => {
-                            const cleanLabel = sanitizeDisplayText(ev.label);
-                            if (ev.href.startsWith("#")) {
-                              return (
-                                <button
-                                  key={`${ev.kind}-${ev.id}`}
-                                  type="button"
-                                  onClick={() => onAnchorJump(ev.href)}
-                                  className="inline-flex items-center gap-1 rounded border border-border bg-elevated px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:border-primary/50 hover:bg-accent"
-                                >
-                                  <span>{cleanLabel}</span>
-                                  <ArrowUpRight className="h-3 w-3 shrink-0" />
-                                </button>
-                              );
-                            }
-                            return (
-                              <Link
-                                key={`${ev.kind}-${ev.id}`}
-                                href={ev.href}
-                                className="inline-flex items-center gap-1 rounded border border-border bg-elevated px-2 py-0.5 text-xs font-medium text-primary transition-colors hover:border-primary/50 hover:bg-accent"
-                              >
-                                <span>{cleanLabel}</span>
-                                <ArrowUpRight className="h-3 w-3 shrink-0" />
-                              </Link>
-                            );
-                          })}
-                        </div>
-                      ) : null}
-
-                      {stmt.limitations.length > 0 ? (
-                        <p className="text-xs text-[var(--status-pending-fg)]">
-                          Caveat / unresolved:{" "}
-                          {stmt.limitations
-                            .map((lim) => sanitizeDisplayText(lim))
-                            .filter(Boolean)
-                            .join("; ")}
-                        </p>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <EmptyState
-                icon={<Bot className="h-5 w-5" />}
-                title="No AI draft generated yet"
-                description={
-                  aiEnabled
-                    ? 'Click "Generate AI draft" above to synthesize verified evidence links from confirmed data and uploaded files.'
-                    : "AI overview has not been generated. All sheet, upload, and manual workflows remain available with AI turned off."
-                }
+            {overview && !generationFailedFallback ? (
+              <StructuredOverviewBody
+                payload={overview}
+                hasEnoughDataForTrend={facts.hasEnoughDataForTrend}
+                onAnchorJump={onAnchorJump}
               />
-            )}
+            ) : null}
+
+            {showFactsFallback ? (
+              <div
+                className={
+                  overview && !generationFailedFallback
+                    ? "space-y-3 border-t border-border/60 pt-3"
+                    : "space-y-3"
+                }
+              >
+                <p className="text-xs font-medium text-muted-foreground">
+                  {generationFailedFallback
+                    ? "Computed facts fallback (plain sentences):"
+                    : !aiEnabled
+                      ? "Computed facts (plain sentences — AI off):"
+                      : "Computed facts preview (plain sentences):"}
+                </p>
+                <StructuredOverviewBody
+                  payload={fallbackOverview}
+                  hasEnoughDataForTrend={facts.hasEnoughDataForTrend}
+                  onAnchorJump={onAnchorJump}
+                />
+              </div>
+            ) : null}
+
+            {/* Single concise line linking to Needs attention (never repeats the full list) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-background/60 px-3 py-2 text-xs">
+              <span className="text-muted-foreground">
+                {attentionCells.length > 0
+                  ? `Needs attention: ${attentionCells.length} missing or flagged cell${attentionCells.length === 1 ? "" : "s"}.`
+                  : "Needs attention: 0 missing or flagged cells."}
+              </span>
+              <a
+                href="#needs-attention"
+                className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+              >
+                <span>Open Needs attention</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </a>
+            </div>
           </CardContent>
         </Card>
       </div>
 
       {/* Right column: Single "Needs attention" box */}
       <div className="lg:col-span-4">
-        <Card>
+        <Card id="needs-attention">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -357,11 +548,15 @@ export function ExperimentOverview({
           </CardHeader>
           <CardContent>
             {attentionCells.length === 0 ? (
-              <EmptyState
-                icon={<CheckCircle2 className="h-5 w-5 text-primary" />}
-                title="Nothing needs attention"
-                description="No missing overdue cells or flagged results in this experiment."
-              />
+              <div className="rounded-md border border-dashed border-border p-4 text-center">
+                <CheckCircle2 className="mx-auto h-5 w-5 text-primary" />
+                <p className="mt-2 text-sm font-medium text-foreground">
+                  Nothing needs attention
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  No missing overdue cells or flagged results in this experiment.
+                </p>
+              </div>
             ) : (
               <div className="divide-y divide-border rounded-md border border-border bg-card">
                 {attentionCells.map((item) => (

@@ -152,7 +152,7 @@ export function createGeminiProvider(): AiProvider {
         systemPrompt: OVERVIEW_SYSTEM_PROMPT,
         userParts: [
           {
-            text: `Generate an experiment overview JSON matching: {executive_summary: string, statements: [{text: string, category: "summary"|"observation"|"warning"|"interpretation", cited_ids: string[], limitations: string[]}]}.\n\nEvidence package:\n${input.contextJson}`,
+            text: `Generate an experiment overview (max 80 words total) matching: {headline: string, what_changed: [{text: string, fact_ids: string[]}], check_before_trusting: [{text: string, fact_ids: string[]}]}.\n\nComputed facts:\n${input.contextJson}`,
           },
         ],
       });

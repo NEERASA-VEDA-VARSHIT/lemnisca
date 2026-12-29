@@ -3,16 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { isAiEnabled } from "@/lib/ai/client";
-import {
-  generateProjectAiSummary,
-  type ProjectOverviewPayload,
-} from "@/lib/ai/project-summary";
 import { generateAiSummary } from "@/lib/ai/summary";
 import { createSupabaseServerClient } from "@/lib/db/client";
-import {
-  getExperimentDetail,
-  getProjectAiContextData,
-} from "@/lib/db/queries";
+import { getExperimentDetail } from "@/lib/db/queries";
 import { requireSession } from "./projects";
 
 export async function generateExperimentSummary(input: {
@@ -30,7 +23,7 @@ export async function generateExperimentSummary(input: {
     return {
       ok: false,
       error:
-        "AI overview is disabled (AI_ENABLED=false). Researcher notes and manual workflows remain available.",
+        "AI overview is disabled (AI_ENABLED=false). Showing computed facts instead.",
     };
   }
 
@@ -51,6 +44,17 @@ export async function generateExperimentSummary(input: {
       comments: detail.comments,
       profiles: detail.profiles,
     });
+
+    const hasBullets =
+      (payload.what_changed?.length ?? 0) > 0 ||
+      (payload.check_before_trusting?.length ?? 0) > 0;
+    if (!hasBullets && (payload.rejected_bullets ?? 0) > 0) {
+      return {
+        ok: false,
+        error:
+          "AI output failed number/fact verification; showing computed facts instead.",
+      };
+    }
 
     const supabase = await createSupabaseServerClient();
     const { error } = await supabase.from("summaries").insert({
@@ -73,7 +77,7 @@ export async function generateExperimentSummary(input: {
       error:
         err instanceof Error
           ? err.message
-          : "Failed to generate AI overview. Previous overview preserved.",
+          : "Failed to generate AI overview. Showing computed facts instead.",
     };
   }
 }
@@ -109,67 +113,4 @@ export async function saveHumanSummary(input: {
 
   revalidatePath(`/experiments/${parsed.data.experimentId}`);
   return { ok: true };
-}
-
-export async function generateProjectSummary(input: {
-  projectId: string;
-}): Promise<{
-  ok: boolean;
-  overview?: ProjectOverviewPayload;
-  model?: string;
-  generatedAt?: string;
-  error?: string;
-}> {
-  await requireSession();
-  const parsed = z.object({ projectId: z.string().uuid() }).safeParse(input);
-  if (!parsed.success) {
-    return { ok: false, error: "Invalid project ID" };
-  }
-
-  if (!isAiEnabled()) {
-    return {
-      ok: false,
-      error:
-        "AI overview is disabled (AI_ENABLED=false). Experiment summaries and manual workflows remain available.",
-    };
-  }
-
-  const data = await getProjectAiContextData(parsed.data.projectId);
-  if (!data.project) {
-    return { ok: false, error: "Project not found." };
-  }
-  if (data.experiments.length === 0) {
-    return {
-      ok: false,
-      error: "Add at least one experiment before generating a project AI overview.",
-    };
-  }
-
-  try {
-    const res = await generateProjectAiSummary({
-      project: data.project,
-      experiments: data.experiments,
-      samples: data.samples,
-      measurements: data.measurements,
-      results: data.results,
-      expectations: data.expectations,
-      uploads: data.uploads,
-      latestSummaryByExperiment: data.latestSummaryByExperiment,
-      profiles: data.profiles,
-    });
-    return {
-      ok: true,
-      overview: res.payload,
-      model: res.model,
-      generatedAt: res.generatedAt,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      error:
-        err instanceof Error
-          ? err.message
-          : "Failed to synthesize project AI overview.",
-    };
-  }
 }

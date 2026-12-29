@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ArrowRight, Bot, ChevronDown, ChevronUp } from "lucide-react";
+import { isSummaryOutdated } from "@/lib/ai/prompts/summary";
 import type { SummaryRow } from "@/lib/db/types";
 import { stripUuidsFromText } from "@/lib/domain/text";
 import { Badge } from "@/components/ui/badge";
@@ -20,8 +21,11 @@ export function CompactAiOverview({
     return null;
   }
 
+  const outdated = isSummaryOutdated(latestSummary);
   const summaryText = stripUuidsFromText(
-    latestSummary.sentences?.executive_summary ?? ""
+    latestSummary.sentences?.headline ??
+      latestSummary.sentences?.executive_summary ??
+      ""
   );
 
   return (
@@ -33,9 +37,7 @@ export function CompactAiOverview({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Bot className="h-4 w-4 shrink-0 text-muted-foreground" />
           <Badge variant="neutral">AI draft</Badge>
-          {latestSummary.stale ? (
-            <Badge variant="warning">Outdated</Badge>
-          ) : null}
+          {outdated ? <Badge variant="warning">Outdated</Badge> : null}
           {!expanded && summaryText ? (
             <span className="hidden truncate text-xs text-muted-foreground md:inline md:max-w-md lg:max-w-xl">
               {summaryText}

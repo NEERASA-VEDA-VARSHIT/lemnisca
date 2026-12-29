@@ -1,5 +1,9 @@
 import { isAiEnabled } from "@/lib/ai/client";
 import {
+  buildProjectExperimentOverviews,
+  type ProjectExperimentOverviewRow,
+} from "@/lib/ai/facts";
+import {
   formatActivityEvent,
   type FormattedActivity,
 } from "@/lib/domain/activity";
@@ -459,11 +463,12 @@ export async function getProjectDetail(projectId: string): Promise<{
   profiles: Profile[];
   statsByExperiment: Record<string, ExperimentStats>;
   latestSummaryByExperiment: Record<string, SummaryRow>;
+  projectOverviews: ProjectExperimentOverviewRow[];
   aiEnabled: boolean;
 }> {
   const supabase = await createSupabaseServerClient();
 
-  const [projRes, expRes, profRes] = await Promise.all([
+  const [projRes, expRes, profRes, measRes] = await Promise.all([
     supabase
       .from("projects")
       .select("id, name, description, created_by, created_at")
@@ -475,13 +480,20 @@ export async function getProjectDetail(projectId: string): Promise<{
       .eq("project_id", projectId)
       .order("created_at", { ascending: false }),
     supabase.from("profiles").select("id, name, role").order("name"),
+    supabase
+      .from("measurements")
+      .select("id, name, unit, aliases, contact_id, due_hours")
+      .order("name"),
   ]);
 
   if (projRes.error) throw projRes.error;
   if (expRes.error) throw expRes.error;
   if (profRes.error) throw profRes.error;
+  if (measRes.error) throw measRes.error;
 
   const experiments = (expRes.data ?? []) as Experiment[];
+  const profiles = (profRes.data ?? []) as Profile[];
+  const measurements = (measRes.data ?? []) as Measurement[];
   const statsByExperiment: Record<string, ExperimentStats> = {};
   for (const exp of experiments) {
     statsByExperiment[exp.id] = {
@@ -492,12 +504,28 @@ export async function getProjectDetail(projectId: string): Promise<{
   }
 
   const latestSummaryByExperiment: Record<string, SummaryRow> = {};
+  let samples: Sample[] = [];
+  let uploads: UploadRow[] = [];
+  let expectations: ExpectationRow[] = [];
+  let results: ResultRow[] = [];
 
   const expIds = experiments.map((e) => e.id);
   if (expIds.length > 0) {
-    const [sampRes, upRes, sumRes] = await Promise.all([
-      supabase.from("samples").select("id, experiment_id").in("experiment_id", expIds),
-      supabase.from("uploads").select("id, experiment_id, state").in("experiment_id", expIds),
+    const [sampRes, upRes, exptRes, sumRes] = await Promise.all([
+      supabase
+        .from("samples")
+        .select("id, experiment_id, label, vessel, sampled_at, extra")
+        .in("experiment_id", expIds),
+      supabase
+        .from("uploads")
+        .select(
+          "id, experiment_id, path, filename, mime, sha256, size_bytes, uploader_id, state, error, created_at"
+        )
+        .in("experiment_id", expIds),
+      supabase
+        .from("expectations")
+        .select("id, experiment_id, sample_id, measurement_id, needed, contact_id")
+        .in("experiment_id", expIds),
       supabase
         .from("summaries")
         .select("id, experiment_id, sentences, model, stale, created_at")
@@ -506,13 +534,31 @@ export async function getProjectDetail(projectId: string): Promise<{
     ]);
     if (sampRes.error) throw sampRes.error;
     if (upRes.error) throw upRes.error;
+    if (exptRes.error) throw exptRes.error;
     if (sumRes.error) throw sumRes.error;
 
-    for (const s of sampRes.data ?? []) {
+    samples = (sampRes.data ?? []) as Sample[];
+    uploads = (upRes.data ?? []) as UploadRow[];
+    expectations = (exptRes.data ?? []) as ExpectationRow[];
+
+    const sampleIds = samples.map((s) => s.id);
+    if (sampleIds.length > 0) {
+      const { data: resData, error: resErr } = await supabase
+        .from("results")
+        .select(
+          "id, sample_id, measurement_id, raw_value, dilution, value, value_text, unit, upload_id, is_primary, flagged, extra, created_by, created_at"
+        )
+        .in("sample_id", sampleIds)
+        .eq("is_primary", true);
+      if (resErr) throw resErr;
+      results = (resData ?? []) as ResultRow[];
+    }
+
+    for (const s of samples) {
       const stat = statsByExperiment[s.experiment_id];
       if (stat) stat.sampleCount += 1;
     }
-    for (const u of upRes.data ?? []) {
+    for (const u of uploads) {
       const stat = statsByExperiment[u.experiment_id];
       if (stat) {
         stat.uploadCount += 1;
@@ -528,130 +574,25 @@ export async function getProjectDetail(projectId: string): Promise<{
     }
   }
 
+  const projectOverviews = buildProjectExperimentOverviews({
+    experiments,
+    samples,
+    measurements,
+    results,
+    expectations,
+    uploads,
+    latestSummaryByExperiment,
+    profiles,
+  });
+
   return {
     project: projRes.data ?? null,
     experiments,
-    profiles: (profRes.data ?? []) as Profile[],
+    profiles,
     statsByExperiment,
     latestSummaryByExperiment,
+    projectOverviews,
     aiEnabled: isAiEnabled(),
-  };
-}
-
-export async function getProjectAiContextData(projectId: string): Promise<{
-  project: Project | null;
-  experiments: Experiment[];
-  samples: Sample[];
-  measurements: Measurement[];
-  results: ResultRow[];
-  expectations: ExpectationRow[];
-  uploads: UploadRow[];
-  latestSummaryByExperiment: Record<string, SummaryRow>;
-  profiles: Profile[];
-}> {
-  const supabase = await createSupabaseServerClient();
-
-  const [projRes, expRes, measRes, profRes] = await Promise.all([
-    supabase
-      .from("projects")
-      .select("id, name, description, created_by, created_at")
-      .eq("id", projectId)
-      .maybeSingle<Project>(),
-    supabase
-      .from("experiments")
-      .select("id, project_id, code, name, owner_id, human_summary, created_at")
-      .eq("project_id", projectId)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("measurements")
-      .select("id, name, unit, aliases, contact_id, due_hours")
-      .order("name"),
-    supabase.from("profiles").select("id, name, role").order("name"),
-  ]);
-
-  if (projRes.error) throw projRes.error;
-  if (expRes.error) throw expRes.error;
-  if (measRes.error) throw measRes.error;
-  if (profRes.error) throw profRes.error;
-
-  const experiments = (expRes.data ?? []) as Experiment[];
-  const expIds = experiments.map((e) => e.id);
-  const latestSummaryByExperiment: Record<string, SummaryRow> = {};
-
-  if (!projRes.data || expIds.length === 0) {
-    return {
-      project: projRes.data ?? null,
-      experiments,
-      samples: [],
-      measurements: (measRes.data ?? []) as Measurement[],
-      results: [],
-      expectations: [],
-      uploads: [],
-      latestSummaryByExperiment,
-      profiles: (profRes.data ?? []) as Profile[],
-    };
-  }
-
-  const [sampRes, exptRes, upRes, sumRes] = await Promise.all([
-    supabase
-      .from("samples")
-      .select("id, experiment_id, label, vessel, sampled_at, extra")
-      .in("experiment_id", expIds)
-      .order("sampled_at", { ascending: true, nullsFirst: false })
-      .order("label", { ascending: true }),
-    supabase
-      .from("expectations")
-      .select("id, experiment_id, sample_id, measurement_id, needed, contact_id")
-      .in("experiment_id", expIds),
-    supabase
-      .from("uploads")
-      .select(
-        "id, experiment_id, path, filename, mime, sha256, size_bytes, uploader_id, state, error, created_at"
-      )
-      .in("experiment_id", expIds)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("summaries")
-      .select("id, experiment_id, sentences, model, stale, created_at")
-      .in("experiment_id", expIds)
-      .order("created_at", { ascending: false }),
-  ]);
-
-  if (sampRes.error) throw sampRes.error;
-  if (exptRes.error) throw exptRes.error;
-  if (upRes.error) throw upRes.error;
-  if (sumRes.error) throw sumRes.error;
-
-  const samples = (sampRes.data ?? []) as Sample[];
-  const sampleIds = samples.map((s) => s.id);
-  let results: ResultRow[] = [];
-  if (sampleIds.length > 0) {
-    const { data: resData, error: resErr } = await supabase
-      .from("results")
-      .select(
-        "id, sample_id, measurement_id, raw_value, dilution, value, value_text, unit, upload_id, is_primary, flagged, extra, created_by, created_at"
-      )
-      .in("sample_id", sampleIds);
-    if (resErr) throw resErr;
-    results = (resData ?? []) as ResultRow[];
-  }
-
-  for (const sum of (sumRes.data ?? []) as SummaryRow[]) {
-    if (!latestSummaryByExperiment[sum.experiment_id]) {
-      latestSummaryByExperiment[sum.experiment_id] = sum;
-    }
-  }
-
-  return {
-    project: projRes.data,
-    experiments,
-    samples,
-    measurements: (measRes.data ?? []) as Measurement[],
-    results,
-    expectations: (exptRes.data ?? []) as ExpectationRow[],
-    uploads: (upRes.data ?? []) as UploadRow[],
-    latestSummaryByExperiment,
-    profiles: (profRes.data ?? []) as Profile[],
   };
 }
 

@@ -3,6 +3,7 @@ import type { AiProvider } from "@/lib/ai/client";
 import { buildExperimentEvidencePackage } from "@/lib/ai/context";
 import { extractFromUpload } from "@/lib/ai/extract";
 import { extractionOutputSchema } from "@/lib/ai/schemas";
+import { computeExperimentFacts } from "@/lib/ai/facts";
 import { generateAiSummary, stripUuidsFromText } from "@/lib/ai/summary";
 import type {
   Experiment,
@@ -221,7 +222,7 @@ describe("Phase 5 AI extraction, offline fallback, and overview evidence verific
     expect(errRes.payload.kind).toBe("manual_only");
   });
 
-  it("generateAiSummary drops unknown IDs and builds verified links without leaking emails", async () => {
+  it("generateAiSummary uses computed fact IDs, rejects unknown IDs/wrong numbers, and builds verified links without leaking emails", async () => {
     const evidencePkg = buildExperimentEvidencePackage({
       experiment: EXPERIMENT,
       samples: SAMPLES,
@@ -245,28 +246,54 @@ describe("Phase 5 AI extraction, offline fallback, and overview evidence verific
       stripUuidsFromText(`Sample 4.1 (${strayUuid}) recorded OD600 = 0.9 AU.`)
     ).toBe("Sample 4.1 recorded OD600 = 0.9 AU.");
 
+    const precomputed = computeExperimentFacts({
+      experiment: EXPERIMENT,
+      samples: SAMPLES,
+      measurements: MEASUREMENTS,
+      results: RESULTS,
+      expectations: EXPECTATIONS,
+      uploads: UPLOADS,
+      profiles: PROFILES,
+      now: new Date("2026-12-03T00:00:00Z"),
+    });
+    const missingFact = precomputed.facts.find((f) => f.kind === "missing_summary");
+    const uploadFact = precomputed.facts.find((f) => f.kind === "upload_pending");
+    const trendNoticeFact = precomputed.facts.find(
+      (f) => f.kind === "insufficient_trend"
+    );
+    expect(missingFact).toBeDefined();
+    expect(uploadFact).toBeDefined();
+    expect(trendNoticeFact).toBeDefined();
+
     const mockOverviewProvider: AiProvider = {
       modelName: "gemini-3.5-flash-lite",
       isEnabled: () => true,
       async extractDocument() {
         throw new Error("not used");
       },
-      async generateOverview() {
+      async generateOverview({ contextJson }) {
+        expect(contextJson).not.toContain("@");
+        expect(contextJson).not.toContain("s-41");
         return {
-          executive_summary:
-            `Sample 4.1 (${strayUuid}) has confirmed OD600 = 0.9 AU; sample 4.10 is missing OD600.`,
-          statements: [
+          headline: `E001 (${strayUuid}) has too little timestamped data for a trend.`,
+          what_changed: [
             {
-              text: `Confirmed OD600 reading of 0.9 AU for sample 4.1 (${strayUuid}) from report.pdf.`,
-              category: "observation",
-              cited_ids: ["res-1", "up-1", "hallucinated-id-999"],
-              limitations: [`Check record ${strayUuid}`],
+              text: `Sample 4.1 recorded OD600 = 0.9 AU (${strayUuid}), insufficient for a trend.`,
+              fact_ids: [trendNoticeFact!.factId],
             },
             {
-              text: "Possible media shift observed.",
-              category: "observation",
-              cited_ids: ["non-existent-id"],
-              limitations: [],
+              text: "Hallucinated bullet with unknown fact ID.",
+              fact_ids: ["F999"],
+            },
+          ],
+          check_before_trusting: [
+            {
+              text: `1 overdue missing cell and report.pdf is needs review.`,
+              fact_ids: [missingFact!.factId, uploadFact!.factId],
+            },
+            {
+              text: "Hallucinated wrong number 99.5 AU.",
+              fact_ids: [trendNoticeFact!.factId],
             },
           ],
         };
@@ -285,21 +312,18 @@ describe("Phase 5 AI extraction, offline fallback, and overview evidence verific
       now: new Date("2026-12-03T00:00:00Z"),
     });
 
-    // Unknown ID dropped; valid result & upload IDs converted to verified links; UUIDs stripped from prose
-    const first = overview.payload.statements[0];
+    // UUIDs stripped; unknown ID & wrong-number bullets rejected; valid bullets keep verified cell/file links
     expect(overview.payload.executive_summary).not.toContain(strayUuid);
-    expect(first.text).not.toContain(strayUuid);
-    expect(first.limitations[0]).not.toContain(strayUuid);
-    expect(first.cited_ids).toEqual(["res-1", "up-1"]);
-    expect(first.evidence.map((e) => e.href)).toEqual([
+    expect(overview.payload.what_changed).toHaveLength(1);
+    expect(overview.payload.what_changed![0].text).not.toContain(strayUuid);
+    expect(overview.payload.what_changed![0].evidence.map((e) => e.href)).toEqual([
       "#cell-s-41-m-od",
-      "/review/up-1",
     ]);
 
-    // Statement with only unknown IDs is marked interpretation with limitation
-    const second = overview.payload.statements[1];
-    expect(second.cited_ids).toEqual([]);
-    expect(second.category).toBe("interpretation");
-    expect(second.limitations).toContain("No verified record link attached");
+    expect(overview.payload.check_before_trusting).toHaveLength(1);
+    expect(
+      overview.payload.check_before_trusting![0].evidence.map((e) => e.href)
+    ).toEqual(["#cell-s-410-m-od", "/review/up-1"]);
+    expect(overview.payload.rejected_bullets).toBe(2);
   });
 });
