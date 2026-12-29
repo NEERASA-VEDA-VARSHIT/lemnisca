@@ -14,6 +14,7 @@ supabase/.temp/
 # Real lab data, chat exports, and note files (never commit)
 Sample process data/
 chat.md
+docs/repo-walkthrough.md
 MainModel.txt
 *.arw
 *.xlsx
