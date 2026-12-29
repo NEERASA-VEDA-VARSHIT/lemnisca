@@ -90,9 +90,10 @@ describe("Phase 7 Stage C experiment workspace invariants", () => {
       path.resolve(process.cwd(), "components/sheet/audit-history.tsx"),
       "utf8"
     );
-    expect(audit).toContain("row.record_id");
-    expect(audit).toContain("row.user_id");
-    expect(audit).toContain("Previous (old)");
-    expect(audit).toContain("New (new)");
+    expect(audit).toContain("formatActivityEvent");
+    expect(audit).toContain("PAGE_SIZE = 10");
+    expect(audit).toContain("groupedByDay");
+    expect(audit).not.toContain("row.record_id");
+    expect(audit).not.toContain("Previous (old)");
   });
 });

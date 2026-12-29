@@ -375,6 +375,8 @@ export function ExperimentWorkspace({
             measurements={measurements}
             auditLogs={auditLogs}
             profiles={profiles}
+            samples={samples}
+            results={results}
             aiEnabled={aiEnabled}
             onNavigateView={navigateToView}
             onAnchorJump={handleAnchorJump}
@@ -421,6 +423,7 @@ export function ExperimentWorkspace({
               samples={samples}
               measurements={measurements}
               uploads={uploads}
+              results={results}
             />
           </div>
         ) : null}

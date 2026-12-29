@@ -31,14 +31,6 @@ function uploadStateBadge(state: string): {
   return { label: state, variant: "neutral" };
 }
 
-function actionBadgeVariant(
-  action: "INSERT" | "UPDATE" | "DELETE"
-): "success" | "info" | "danger" {
-  if (action === "INSERT") return "success";
-  if (action === "DELETE") return "danger";
-  return "info";
-}
-
 export function WorkspaceDashboard({
   userName,
   userRole,
@@ -351,54 +343,47 @@ export function WorkspaceDashboard({
           <section className="space-y-3" aria-label="Recent activity">
             <SectionHeader
               title="Recent activity"
-              description="Latest entries recorded by database audit triggers."
+              description="Latest 5 workspace updates in plain language."
             />
 
             {recentActivity.length === 0 ? (
               <EmptyState
                 icon={<Activity className="h-5 w-5" />}
-                title="No audit activity yet"
+                title="No activity yet"
                 description="Creating projects, experiments, samples, uploads, or results will appear here."
               />
             ) : (
               <Card>
                 <CardHeader className="sr-only">
-                  <CardTitle>Audit feed</CardTitle>
+                  <CardTitle>Recent activity</CardTitle>
                 </CardHeader>
                 <CardContent className="divide-y divide-border p-0">
-                  {recentActivity.slice(0, 10).map((item) => (
+                  {recentActivity.slice(0, 5).map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-start justify-between gap-3 px-4 py-3"
+                      className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-3"
                     >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge
-                            variant={actionBadgeVariant(item.action)}
-                            className="font-scientific text-[10px]"
+                      <div className="min-w-0 space-y-0.5">
+                        {item.href ? (
+                          <Link
+                            href={item.href}
+                            className="block text-xs font-medium text-foreground hover:text-primary hover:underline"
                           >
-                            {item.action}
-                          </Badge>
-                          {item.href ? (
-                            <Link
-                              href={item.href}
-                              className="truncate text-xs font-medium text-foreground hover:text-primary hover:underline"
-                            >
-                              {item.targetLabel}
-                            </Link>
-                          ) : (
-                            <span className="truncate text-xs font-medium text-foreground">
-                              {item.targetLabel}
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] text-muted-foreground">
-                          {item.actorName} &middot;{" "}
-                          <span className="font-scientific">{item.tableName}</span>
-                        </p>
+                            {item.sentence}
+                          </Link>
+                        ) : (
+                          <p className="text-xs font-medium text-foreground">
+                            {item.sentence}
+                          </p>
+                        )}
+                        {item.changeSummary ? (
+                          <p className="font-scientific text-[11px] text-muted-foreground">
+                            {item.changeSummary}
+                          </p>
+                        ) : null}
                       </div>
                       <span className="font-scientific shrink-0 text-[11px] text-muted-foreground">
-                        {formatIst(item.at)}
+                        {item.dayLabel}, {item.timeLabel}
                       </span>
                     </div>
                   ))}

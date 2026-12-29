@@ -20,9 +20,12 @@ import type {
   ExpectationRow,
   Measurement,
   Profile,
+  ResultRow,
+  Sample,
   SummaryRow,
   UploadRow,
 } from "@/lib/db/types";
+import { formatActivityEvent } from "@/lib/domain/activity";
 import type { CellStatus } from "@/lib/domain/status";
 import { formatIst } from "@/lib/domain/time";
 import {
@@ -90,6 +93,8 @@ export function ExperimentOverview({
   measurements,
   auditLogs,
   profiles,
+  samples = [],
+  results = [],
   aiEnabled,
   onNavigateView,
   onAnchorJump,
@@ -106,6 +111,8 @@ export function ExperimentOverview({
   measurements: Measurement[];
   auditLogs: AuditLogRow[];
   profiles: Profile[];
+  samples?: Sample[];
+  results?: ResultRow[];
   aiEnabled: boolean;
   onNavigateView: (view: ExperimentWorkspaceView, hash?: string) => void;
   onAnchorJump: (href: string) => void;
@@ -118,7 +125,6 @@ export function ExperimentOverview({
   const [message, setMessage] = useState<string | null>(null);
 
   const measMap = new Map(measurements.map((m) => [m.id, m]));
-  const profileMap = new Map(profiles.map((p) => [p.id, p.name]));
 
   const attentionUploads = uploads.filter(
     (u) =>
@@ -628,31 +634,30 @@ export function ExperimentOverview({
               ) : (
                 <div className="divide-y divide-border">
                   {auditLogs.slice(0, 5).map((row) => {
-                    const op =
-                      !row.old && row.new
-                        ? "INSERT"
-                        : row.old && !row.new
-                          ? "DELETE"
-                          : "UPDATE";
-                    const actor = row.user_id
-                      ? profileMap.get(row.user_id) ?? row.user_id.slice(0, 8)
-                      : "System";
+                    const item = formatActivityEvent(row, {
+                      profiles,
+                      samples,
+                      measurements,
+                      uploads,
+                      results,
+                    });
                     return (
                       <div
                         key={row.id}
-                        className="flex items-center justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
+                        className="flex items-start justify-between gap-2 py-2 text-xs first:pt-0 last:pb-0"
                       >
                         <div className="min-w-0">
-                          <span className="font-medium text-foreground">{actor}</span>{" "}
-                          <span className="text-muted-foreground">
-                            {op.toLowerCase()} on{" "}
-                            <span className="font-scientific">
-                              {row.table_name ?? "record"}
-                            </span>
+                          <span className="font-medium text-foreground">
+                            {item.sentence}
                           </span>
+                          {item.changeSummary ? (
+                            <p className="font-scientific text-[11px] text-muted-foreground">
+                              {item.changeSummary}
+                            </p>
+                          ) : null}
                         </div>
                         <span className="font-scientific shrink-0 text-[11px] text-muted-foreground">
-                          {formatIst(row.at)}
+                          {item.timeLabel}
                         </span>
                       </div>
                     );
