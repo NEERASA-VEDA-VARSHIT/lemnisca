@@ -6,6 +6,7 @@ import { formatIst } from "@/lib/domain/time";
 import { AppShell } from "@/components/layout/app-shell";
 import { CreateExperimentForm } from "@/components/projects/create-experiment-form";
 import { ExperimentsBrowser } from "@/components/projects/experiments-browser";
+import { ProjectAiOverview } from "@/components/projects/project-ai-overview";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -19,8 +20,14 @@ export default async function ProjectDetailPage({
   if (!session) redirect("/login");
 
   const { id } = await params;
-  const { project, experiments, profiles, statsByExperiment } =
-    await getProjectDetail(id);
+  const {
+    project,
+    experiments,
+    profiles,
+    statsByExperiment,
+    latestSummaryByExperiment,
+    aiEnabled,
+  } = await getProjectDetail(id);
   if (!project) notFound();
 
   const userName = session.profile?.name ?? session.email ?? session.userId;
@@ -139,6 +146,13 @@ export default async function ProjectDetailPage({
             </Card>
           </div>
         </section>
+
+        <ProjectAiOverview
+          projectId={project.id}
+          experiments={experiments}
+          latestSummaryByExperiment={latestSummaryByExperiment}
+          aiEnabled={aiEnabled}
+        />
 
         <ExperimentsBrowser
           experiments={experiments}
