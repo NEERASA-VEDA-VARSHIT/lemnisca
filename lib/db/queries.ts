@@ -52,29 +52,95 @@ export async function listProjects(): Promise<Project[]> {
   return (data ?? []) as Project[];
 }
 
+export interface ProjectSummary {
+  experimentCount: number;
+  sampleCount: number;
+  pendingReviewCount: number;
+  latestActivityAt: string;
+}
+
 export async function listProjectsWithCounts(): Promise<{
   projects: Project[];
+  profiles: Profile[];
   experimentCountByProject: Record<string, number>;
+  projectSummaryById: Record<string, ProjectSummary>;
   profileNameById: Record<string, string>;
 }> {
   const supabase = await createSupabaseServerClient();
-  const [projRes, expRes, profRes] = await Promise.all([
+  const [projRes, expRes, sampRes, upRes, profRes] = await Promise.all([
     supabase
       .from("projects")
       .select("id, name, description, created_by, created_at")
       .order("created_at", { ascending: false }),
-    supabase.from("experiments").select("id, project_id"),
-    supabase.from("profiles").select("id, name"),
+    supabase
+      .from("experiments")
+      .select("id, project_id, created_at"),
+    supabase.from("samples").select("id, experiment_id"),
+    supabase
+      .from("uploads")
+      .select("id, experiment_id, state, created_at"),
+    supabase.from("profiles").select("id, name, role").order("name"),
   ]);
 
   if (projRes.error) throw projRes.error;
   if (expRes.error) throw expRes.error;
+  if (sampRes.error) throw sampRes.error;
+  if (upRes.error) throw upRes.error;
   if (profRes.error) throw profRes.error;
 
+  const projects = (projRes.data ?? []) as Project[];
+  const experimentProjectMap = new Map<string, string>();
   const experimentCountByProject: Record<string, number> = {};
+  const projectSummaryById: Record<string, ProjectSummary> = {};
+
+  for (const p of projects) {
+    experimentCountByProject[p.id] = 0;
+    projectSummaryById[p.id] = {
+      experimentCount: 0,
+      sampleCount: 0,
+      pendingReviewCount: 0,
+      latestActivityAt: p.created_at,
+    };
+  }
+
   for (const e of expRes.data ?? []) {
+    experimentProjectMap.set(e.id, e.project_id);
     experimentCountByProject[e.project_id] =
       (experimentCountByProject[e.project_id] ?? 0) + 1;
+    const summary = projectSummaryById[e.project_id];
+    if (summary) {
+      summary.experimentCount += 1;
+      if (e.created_at && e.created_at > summary.latestActivityAt) {
+        summary.latestActivityAt = e.created_at;
+      }
+    }
+  }
+
+  for (const s of sampRes.data ?? []) {
+    const projectId = experimentProjectMap.get(s.experiment_id);
+    if (!projectId) continue;
+    const summary = projectSummaryById[projectId];
+    if (summary) {
+      summary.sampleCount += 1;
+    }
+  }
+
+  for (const u of upRes.data ?? []) {
+    const projectId = experimentProjectMap.get(u.experiment_id);
+    if (!projectId) continue;
+    const summary = projectSummaryById[projectId];
+    if (summary) {
+      if (
+        u.state === "needs_review" ||
+        u.state === "failed" ||
+        u.state === "unsorted"
+      ) {
+        summary.pendingReviewCount += 1;
+      }
+      if (u.created_at && u.created_at > summary.latestActivityAt) {
+        summary.latestActivityAt = u.created_at;
+      }
+    }
   }
 
   const profileNameById: Record<string, string> = {};
@@ -83,9 +149,337 @@ export async function listProjectsWithCounts(): Promise<{
   }
 
   return {
-    projects: (projRes.data ?? []) as Project[],
+    projects,
+    profiles: (profRes.data ?? []) as Profile[],
     experimentCountByProject,
+    projectSummaryById,
     profileNameById,
+  };
+}
+
+export interface DashboardExperimentItem {
+  id: string;
+  code: string;
+  name: string;
+  projectId: string;
+  projectName: string;
+  ownerName: string;
+  createdAt: string;
+  latestActivityAt: string;
+  sampleCount: number;
+  uploadCount: number;
+  pendingReviewCount: number;
+}
+
+export interface DashboardAttentionUpload {
+  id: string;
+  filename: string;
+  state: UploadRow["state"];
+  error: string | null;
+  createdAt: string;
+  experimentId: string;
+  experimentCode: string;
+  experimentName: string;
+}
+
+export interface DashboardFlaggedResult {
+  id: string;
+  experimentId: string;
+  experimentCode: string;
+  sampleLabel: string;
+  measurementName: string;
+  valueDisplay: string;
+  createdAt: string;
+}
+
+export interface DashboardActivityItem {
+  id: number;
+  tableName: string;
+  action: "INSERT" | "UPDATE" | "DELETE";
+  actorName: string;
+  targetLabel: string;
+  href: string | null;
+  at: string;
+}
+
+export interface DashboardData {
+  metrics: {
+    projectCount: number;
+    experimentCount: number;
+    sampleCount: number;
+    pendingUploadCount: number;
+    experimentsNeedingReviewCount: number;
+    flaggedResultCount: number;
+  };
+  recentExperiments: DashboardExperimentItem[];
+  attentionUploads: DashboardAttentionUpload[];
+  flaggedResults: DashboardFlaggedResult[];
+  recentActivity: DashboardActivityItem[];
+}
+
+export async function getDashboardData(): Promise<DashboardData> {
+  const supabase = await createSupabaseServerClient();
+
+  const [projRes, expRes, sampRes, upRes, flaggedRes, profRes, auditRes] =
+    await Promise.all([
+      supabase
+        .from("projects")
+        .select("id, name, created_at")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("experiments")
+        .select("id, project_id, code, name, owner_id, created_at")
+        .order("created_at", { ascending: false }),
+      supabase.from("samples").select("id, experiment_id"),
+      supabase
+        .from("uploads")
+        .select("id, experiment_id, filename, state, error, created_at")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("results")
+        .select(
+          "id, sample_id, measurement_id, value, value_text, unit, flagged, created_at"
+        )
+        .eq("flagged", true)
+        .order("created_at", { ascending: false })
+        .limit(12),
+      supabase.from("profiles").select("id, name"),
+      supabase
+        .from("audit_log")
+        .select("id, table_name, record_id, old, new, user_id, at")
+        .order("at", { ascending: false })
+        .limit(15),
+    ]);
+
+  if (projRes.error) throw projRes.error;
+  if (expRes.error) throw expRes.error;
+  if (sampRes.error) throw sampRes.error;
+  if (upRes.error) throw upRes.error;
+  if (flaggedRes.error) throw flaggedRes.error;
+  if (profRes.error) throw profRes.error;
+  if (auditRes.error) throw auditRes.error;
+
+  const projects = projRes.data ?? [];
+  const experiments = expRes.data ?? [];
+  const samples = sampRes.data ?? [];
+  const uploads = upRes.data ?? [];
+  const flaggedRows = flaggedRes.data ?? [];
+  const profiles = profRes.data ?? [];
+  const auditRows = (auditRes.data ?? []) as AuditLogRow[];
+
+  const projectMap = new Map(projects.map((p) => [p.id, p]));
+  const experimentMap = new Map(experiments.map((e) => [e.id, e]));
+  const profileMap = new Map(profiles.map((p) => [p.id, p.name]));
+
+  const sampleCountByExp = new Map<string, number>();
+  const sampleExpMap = new Map<string, string>();
+  for (const s of samples) {
+    sampleExpMap.set(s.id, s.experiment_id);
+    sampleCountByExp.set(
+      s.experiment_id,
+      (sampleCountByExp.get(s.experiment_id) ?? 0) + 1
+    );
+  }
+
+  const uploadCountByExp = new Map<string, number>();
+  const pendingCountByExp = new Map<string, number>();
+  const latestActivityByExp = new Map<string, string>();
+  const attentionUploads: DashboardAttentionUpload[] = [];
+
+  for (const e of experiments) {
+    latestActivityByExp.set(e.id, e.created_at);
+  }
+
+  for (const u of uploads) {
+    uploadCountByExp.set(
+      u.experiment_id,
+      (uploadCountByExp.get(u.experiment_id) ?? 0) + 1
+    );
+    const currentLatest = latestActivityByExp.get(u.experiment_id);
+    if (!currentLatest || (u.created_at && u.created_at > currentLatest)) {
+      latestActivityByExp.set(u.experiment_id, u.created_at);
+    }
+
+    if (
+      u.state === "needs_review" ||
+      u.state === "failed" ||
+      u.state === "unsorted"
+    ) {
+      pendingCountByExp.set(
+        u.experiment_id,
+        (pendingCountByExp.get(u.experiment_id) ?? 0) + 1
+      );
+      const exp = experimentMap.get(u.experiment_id);
+      if (exp && attentionUploads.length < 10) {
+        attentionUploads.push({
+          id: u.id,
+          filename: u.filename,
+          state: u.state as UploadRow["state"],
+          error: u.error,
+          createdAt: u.created_at,
+          experimentId: exp.id,
+          experimentCode: exp.code,
+          experimentName: exp.name,
+        });
+      }
+    }
+  }
+
+  const recentExperiments: DashboardExperimentItem[] = [...experiments]
+    .sort((a, b) => {
+      const ta = latestActivityByExp.get(a.id) ?? a.created_at;
+      const tb = latestActivityByExp.get(b.id) ?? b.created_at;
+      return tb.localeCompare(ta);
+    })
+    .slice(0, 8)
+    .map((exp) => ({
+      id: exp.id,
+      code: exp.code,
+      name: exp.name,
+      projectId: exp.project_id,
+      projectName: projectMap.get(exp.project_id)?.name ?? "Project",
+      ownerName: exp.owner_id
+        ? profileMap.get(exp.owner_id) ?? "Assigned member"
+        : "Unassigned",
+      createdAt: exp.created_at,
+      latestActivityAt: latestActivityByExp.get(exp.id) ?? exp.created_at,
+      sampleCount: sampleCountByExp.get(exp.id) ?? 0,
+      uploadCount: uploadCountByExp.get(exp.id) ?? 0,
+      pendingReviewCount: pendingCountByExp.get(exp.id) ?? 0,
+    }));
+
+  const flaggedResults: DashboardFlaggedResult[] = [];
+  if (flaggedRows.length > 0) {
+    const flaggedSampleIds = Array.from(
+      new Set(flaggedRows.map((r) => r.sample_id))
+    );
+    const flaggedMeasIds = Array.from(
+      new Set(flaggedRows.map((r) => r.measurement_id))
+    );
+    const [flaggedSampRes, flaggedMeasRes] = await Promise.all([
+      supabase
+        .from("samples")
+        .select("id, experiment_id, label")
+        .in("id", flaggedSampleIds),
+      supabase
+        .from("measurements")
+        .select("id, name")
+        .in("id", flaggedMeasIds),
+    ]);
+    if (flaggedSampRes.error) throw flaggedSampRes.error;
+    if (flaggedMeasRes.error) throw flaggedMeasRes.error;
+
+    const sampleDetailMap = new Map(
+      (flaggedSampRes.data ?? []).map((s) => [s.id, s])
+    );
+    const measNameMap = new Map(
+      (flaggedMeasRes.data ?? []).map((m) => [m.id, m.name])
+    );
+
+    for (const r of flaggedRows) {
+      const sample = sampleDetailMap.get(r.sample_id);
+      const exp = sample ? experimentMap.get(sample.experiment_id) : undefined;
+      if (!sample || !exp) continue;
+      const numericText =
+        r.value !== null && r.value !== undefined
+          ? `${r.value}${r.unit ? ` ${r.unit}` : ""}`
+          : null;
+      flaggedResults.push({
+        id: r.id,
+        experimentId: exp.id,
+        experimentCode: exp.code,
+        sampleLabel: sample.label,
+        measurementName: measNameMap.get(r.measurement_id) ?? "Measurement",
+        valueDisplay: r.value_text ?? numericText ?? "Flagged",
+        createdAt: r.created_at,
+      });
+    }
+  }
+
+  const recentActivity: DashboardActivityItem[] = auditRows.map((row) => {
+    const action: "INSERT" | "UPDATE" | "DELETE" =
+      !row.old && row.new ? "INSERT" : row.old && !row.new ? "DELETE" : "UPDATE";
+    const payload = row.new ?? row.old ?? {};
+    const tableName = row.table_name ?? "record";
+
+    let targetLabel = tableName;
+    let href: string | null = null;
+
+    const payloadExpId =
+      typeof payload.experiment_id === "string" ? payload.experiment_id : null;
+    const payloadSampleId =
+      typeof payload.sample_id === "string" ? payload.sample_id : null;
+    const sampleExpId = payloadSampleId
+      ? sampleExpMap.get(payloadSampleId) ?? null
+      : null;
+
+    if (tableName === "projects") {
+      const proj = row.record_id ? projectMap.get(row.record_id) : undefined;
+      const projName =
+        typeof payload.name === "string" ? payload.name : proj?.name;
+      targetLabel = projName ? `Project: ${projName}` : "Project";
+      if (row.record_id && proj) href = `/projects/${row.record_id}`;
+    } else if (tableName === "experiments") {
+      const exp = row.record_id ? experimentMap.get(row.record_id) : undefined;
+      const code = typeof payload.code === "string" ? payload.code : exp?.code;
+      const name = typeof payload.name === "string" ? payload.name : exp?.name;
+      targetLabel = code
+        ? `${code}${name ? ` — ${name}` : ""}`
+        : name ?? "Experiment";
+      if (row.record_id && exp) href = `/experiments/${row.record_id}`;
+    } else if (tableName === "uploads") {
+      const filename =
+        typeof payload.filename === "string" ? payload.filename : "Upload";
+      const exp = payloadExpId ? experimentMap.get(payloadExpId) : undefined;
+      targetLabel = exp ? `${exp.code} · ${filename}` : filename;
+      if (row.record_id && action !== "DELETE") href = `/review/${row.record_id}`;
+      else if (exp) href = `/experiments/${exp.id}`;
+    } else {
+      const resolvedExpId = payloadExpId ?? sampleExpId;
+      const exp = resolvedExpId ? experimentMap.get(resolvedExpId) : undefined;
+      if (typeof payload.label === "string") {
+        targetLabel = exp ? `${exp.code} · Sample ${payload.label}` : `Sample ${payload.label}`;
+      } else if (typeof payload.name === "string") {
+        targetLabel = payload.name;
+      } else if (exp) {
+        targetLabel = `${exp.code} · ${tableName}`;
+      }
+      if (exp) href = `/experiments/${exp.id}`;
+    }
+
+    return {
+      id: row.id,
+      tableName,
+      action,
+      actorName: row.user_id
+        ? profileMap.get(row.user_id) ?? row.user_id.slice(0, 8)
+        : "System",
+      targetLabel,
+      href,
+      at: row.at,
+    };
+  });
+
+  const pendingUploadCount = uploads.filter(
+    (u) =>
+      u.state === "needs_review" ||
+      u.state === "failed" ||
+      u.state === "unsorted"
+  ).length;
+
+  return {
+    metrics: {
+      projectCount: projects.length,
+      experimentCount: experiments.length,
+      sampleCount: samples.length,
+      pendingUploadCount,
+      experimentsNeedingReviewCount: pendingCountByExp.size,
+      flaggedResultCount: flaggedResults.length,
+    },
+    recentExperiments,
+    attentionUploads,
+    flaggedResults,
+    recentActivity,
   };
 }
 

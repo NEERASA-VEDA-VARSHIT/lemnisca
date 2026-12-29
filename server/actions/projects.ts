@@ -43,6 +43,7 @@ export async function createProject(input: {
     return { ok: false, error: error.message };
   }
 
+  revalidatePath("/");
   revalidatePath("/projects");
   return { ok: true, id: data.id };
 }

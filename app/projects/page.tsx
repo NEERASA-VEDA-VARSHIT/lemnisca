@@ -3,6 +3,8 @@ import { getCurrentProfile, listProjectsWithCounts } from "@/lib/db/queries";
 import { AppShell } from "@/components/layout/app-shell";
 import { CreateProjectForm } from "@/components/projects/create-project-form";
 import { ProjectsBrowser } from "@/components/projects/projects-browser";
+import { Badge } from "@/components/ui/badge";
+import { PageHeader } from "@/components/ui/page-header";
 
 export default async function ProjectsPage() {
   const session = await getCurrentProfile();
@@ -10,8 +12,13 @@ export default async function ProjectsPage() {
     redirect("/login");
   }
 
-  const { projects, experimentCountByProject, profileNameById } =
-    await listProjectsWithCounts();
+  const {
+    projects,
+    profiles,
+    experimentCountByProject,
+    projectSummaryById,
+    profileNameById,
+  } = await listProjectsWithCounts();
   const userName = session.profile?.name ?? session.email ?? session.userId;
   const userRole = session.profile?.role ?? "member";
 
@@ -20,22 +27,28 @@ export default async function ProjectsPage() {
       userName={userName}
       userRole={userRole}
       activeNav="projects"
-      breadcrumbs={[{ label: "Projects" }]}
+      breadcrumbs={[
+        { label: "Dashboard", href: "/" },
+        { label: "Projects" },
+      ]}
     >
       <div className="space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
-          <div className="space-y-1">
-            <h1 className="text-2xl font-semibold tracking-tight">Projects</h1>
-            <p className="text-sm text-muted-foreground">
-              Wet-lab study workspaces, experiment runs, and traceable data sheets.
-            </p>
-          </div>
-          <CreateProjectForm />
-        </header>
+        <PageHeader
+          title="Projects"
+          badge={
+            <Badge variant="secondary" className="font-scientific">
+              {projects.length} workspace{projects.length === 1 ? "" : "s"}
+            </Badge>
+          }
+          description="Wet-lab study workspaces, experiment runs, and traceable data sheets."
+          actions={<CreateProjectForm />}
+        />
 
         <ProjectsBrowser
           projects={projects}
+          profiles={profiles}
           experimentCountByProject={experimentCountByProject}
+          projectSummaryById={projectSummaryById}
           profileNameById={profileNameById}
         />
       </div>

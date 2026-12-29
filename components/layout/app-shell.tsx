@@ -6,6 +6,7 @@ import {
   ChevronRight,
   FlaskConical,
   FolderKanban,
+  LayoutDashboard,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
@@ -26,7 +27,7 @@ export interface BreadcrumbItem {
 export interface AppShellProps {
   userName: string;
   userRole: UserRole;
-  activeNav: "projects" | "experiments" | "admin";
+  activeNav: "dashboard" | "projects" | "experiments" | "admin";
   breadcrumbs: BreadcrumbItem[];
   currentProject?: { id: string; name: string } | null;
   currentExperiment?: { id: string; code: string; name: string } | null;
@@ -45,13 +46,14 @@ function SidebarContent({
 }: {
   userName: string;
   userRole: UserRole;
-  activeNav: "projects" | "experiments" | "admin";
+  activeNav: "dashboard" | "projects" | "experiments" | "admin";
   currentProject?: { id: string; name: string } | null;
   currentExperiment?: { id: string; code: string; name: string } | null;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   onNavigate?: () => void;
 }) {
+  const isDashboardActive = activeNav === "dashboard";
   const isProjectsActive =
     activeNav === "projects" && !currentProject && !currentExperiment;
   const isProjectDetailActive = activeNav === "projects" && Boolean(currentProject) && !currentExperiment;
@@ -67,7 +69,7 @@ function SidebarContent({
         )}
       >
         <Link
-          href="/projects"
+          href="/"
           onClick={onNavigate}
           className="flex min-w-0 items-center gap-2.5 font-semibold tracking-tight text-foreground"
           title="Lemnisca"
@@ -106,6 +108,25 @@ function SidebarContent({
             <PanelLeftOpen className="h-4 w-4" />
           </button>
         ) : null}
+
+        <Link
+          href="/"
+          onClick={onNavigate}
+          title="Dashboard"
+          className={cn(
+            "relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+            collapsed && "justify-center px-2",
+            isDashboardActive
+              ? "bg-elevated text-primary"
+              : "text-muted-foreground hover:bg-elevated/60 hover:text-foreground"
+          )}
+        >
+          {isDashboardActive ? (
+            <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-r bg-primary" />
+          ) : null}
+          <LayoutDashboard className="h-4 w-4 shrink-0" />
+          {!collapsed ? <span>Dashboard</span> : null}
+        </Link>
 
         <Link
           href="/projects"

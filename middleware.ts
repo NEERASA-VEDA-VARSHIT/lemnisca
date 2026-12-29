@@ -59,9 +59,9 @@ export async function middleware(request: NextRequest) {
   }
 
   if (pathname === "/login" && user) {
-    const projectsUrl = request.nextUrl.clone();
-    projectsUrl.pathname = "/projects";
-    return NextResponse.redirect(projectsUrl);
+    const homeUrl = request.nextUrl.clone();
+    homeUrl.pathname = "/";
+    return NextResponse.redirect(homeUrl);
   }
 
   return response;

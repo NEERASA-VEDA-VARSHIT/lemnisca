@@ -10,11 +10,11 @@ export default async function LoginPage({
 }) {
   const session = await getCurrentProfile();
   if (session) {
-    redirect("/projects");
+    redirect("/");
   }
 
   const params = await searchParams;
-  const nextPath = params.next || "/projects";
+  const nextPath = params.next || "/";
 
   return (
     <main className="relative flex min-h-screen items-center justify-center bg-background p-6">

@@ -48,6 +48,7 @@ export async function createExperiment(input: {
     return { ok: false, error: error.message };
   }
 
+  revalidatePath("/");
   revalidatePath(`/projects/${parsed.data.projectId}`);
   return { ok: true, id: data.id };
 }
