@@ -6,8 +6,6 @@ import type { ExpectationRow, Measurement, Profile, Sample } from "@/lib/db/type
 import { deleteExpectation, setExpectation } from "@/server/actions/expectations";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
 import {
   Card,
   CardContent,
@@ -15,6 +13,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
 
 export function ExpectationDialog({
   experimentId,
@@ -31,7 +32,7 @@ export function ExpectationDialog({
 }) {
   const router = useRouter();
   const [measurementId, setMeasurementId] = useState(measurements[0]?.id ?? "");
-  const [sampleId, setSampleId] = useState<string>(""); // "" = experiment-wide
+  const [sampleId, setSampleId] = useState<string>("");
   const [needed, setNeeded] = useState<"true" | "false">("true");
   const [contactId, setContactId] = useState<string>("");
   const [busy, setBusy] = useState(false);
@@ -87,9 +88,9 @@ export function ExpectationDialog({
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Expectations &amp; contacts</CardTitle>
+        <CardTitle>Expectations &amp; cell contacts ({expectations.length})</CardTitle>
         <CardDescription>
-          Mark measurements as expected for the whole experiment or override individual samples. Unconfigured measurements stay blank (never overdue).
+          Mark measurements as expected across the whole experiment or override individual samples. Unconfigured measurements stay Blank (never overdue).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -161,16 +162,22 @@ export function ExpectationDialog({
         </form>
 
         {error ? (
-          <p className="text-sm text-destructive" role="alert">
+          <p
+            className="rounded-md border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-3 py-2 text-sm text-[var(--status-missing-fg)]"
+            role="alert"
+          >
             {error}
           </p>
         ) : null}
-        {message ? <p className="text-sm text-emerald-700">{message}</p> : null}
+        {message ? (
+          <p className="text-sm text-[var(--status-done-fg)]">{message}</p>
+        ) : null}
 
         {expectations.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            No expectations configured yet — all empty cells show as Blank.
-          </p>
+          <EmptyState
+            title="No expectations configured yet"
+            description="All empty cells show as Blank until you mark a measurement as expected."
+          />
         ) : (
           <div className="flex flex-wrap gap-2 pt-1">
             {expectations.map((ex) => {
@@ -180,13 +187,15 @@ export function ExpectationDialog({
               return (
                 <div
                   key={ex.id}
-                  className="flex items-center gap-2 rounded-md border px-2.5 py-1 text-xs"
+                  className="flex items-center gap-2 rounded-md border border-border bg-elevated/40 px-2.5 py-1.5 text-xs"
                 >
-                  <span className="font-medium">{meas?.name ?? "Measurement"}</span>
-                  <Badge variant="outline">
+                  <span className="font-medium text-foreground">
+                    {meas?.name ?? "Measurement"}
+                  </span>
+                  <Badge variant="outline" className="font-scientific">
                     {sample ? `Sample ${sample.label}` : "All samples"}
                   </Badge>
-                  <Badge variant={ex.needed ? "secondary" : "outline"}>
+                  <Badge variant={ex.needed ? "info" : "neutral"}>
                     {ex.needed ? "Expected" : "Not needed"}
                   </Badge>
                   {contact ? (
@@ -196,7 +205,7 @@ export function ExpectationDialog({
                     type="button"
                     disabled={busy}
                     onClick={() => onRemove(ex.id)}
-                    className="ml-1 text-muted-foreground hover:text-destructive"
+                    className="ml-1 rounded px-1 text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     aria-label="Remove expectation"
                   >
                     &times;

@@ -1,29 +1,25 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentProfile, getExperimentDetail } from "@/lib/db/queries";
 import { buildSheet } from "@/lib/domain/sheet";
-import { formatIst } from "@/lib/domain/time";
-import { ExperimentChart } from "@/components/chart/experiment-chart";
-import { AddSamplesPanel } from "@/components/experiments/samples-panel";
+import {
+  ExperimentWorkspace,
+} from "@/components/experiments/experiment-workspace";
+import { normalizeWorkspaceView } from "@/lib/domain/workspace";
 import { AppShell } from "@/components/layout/app-shell";
-import { AuditHistory } from "@/components/sheet/audit-history";
-import { ExpectationDialog } from "@/components/sheet/expectation-dialog";
-import { ExperimentComments } from "@/components/sheet/experiment-comments";
-import { ExperimentOverview } from "@/components/sheet/experiment-overview";
-import { ExperimentSheetView } from "@/components/sheet/experiment-sheet";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { UploadList } from "@/components/upload/upload-list";
 
 export default async function ExperimentDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ view?: string }>;
 }) {
   const session = await getCurrentProfile();
   if (!session) redirect("/login");
 
-  const { id } = await params;
+  const [{ id }, resolvedSearchParams] = await Promise.all([params, searchParams]);
+  const initialView = normalizeWorkspaceView(resolvedSearchParams.view);
+
   const {
     experiment,
     project,
@@ -41,7 +37,6 @@ export default async function ExperimentDetailPage({
 
   if (!experiment) notFound();
 
-  const owner = profiles.find((p) => p.id === experiment.owner_id);
   const sheet = buildSheet({
     experiment,
     samples,
@@ -52,7 +47,6 @@ export default async function ExperimentDetailPage({
     now: new Date(),
   });
 
-  const confirmedCount = results.filter((r) => r.is_primary).length;
   const userName = session.profile?.name ?? session.email ?? session.userId;
   const userRole = session.profile?.role ?? "member";
 
@@ -68,6 +62,7 @@ export default async function ExperimentDetailPage({
         name: experiment.name,
       }}
       breadcrumbs={[
+        { label: "Dashboard", href: "/" },
         { label: "Projects", href: "/projects" },
         ...(project
           ? [{ label: project.name, href: `/projects/${project.id}` }]
@@ -75,81 +70,24 @@ export default async function ExperimentDetailPage({
         { label: experiment.code },
       ]}
     >
-      <div className="space-y-6">
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b pb-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{experiment.code}</Badge>
-              <h1 className="text-2xl font-semibold tracking-tight">
-                {experiment.name}
-              </h1>
-            </div>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Owner: {owner?.name ?? "Unassigned"} &middot; Created{" "}
-              {formatIst(experiment.created_at)}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button asChild variant="outline">
-              <a href={`/api/experiments/${experiment.id}/export?format=xlsx`}>
-                Export .xlsx
-              </a>
-            </Button>
-            <Button asChild variant="outline">
-              <a href={`/api/experiments/${experiment.id}/export?format=csv`}>
-                Export CSV
-              </a>
-            </Button>
-            <Button asChild>
-              <Link href={`/experiments/${experiment.id}/upload`}>
-                Upload / Enter Results
-              </Link>
-            </Button>
-          </div>
-        </header>
-
-        <ExperimentOverview
-          experimentId={experiment.id}
-          humanSummary={experiment.human_summary}
-          latestSummary={latestSummary}
-          uploads={uploads}
-          confirmedCount={confirmedCount}
-          aiEnabled={aiEnabled}
-        />
-
-        <ExperimentSheetView experimentId={experiment.id} sheet={sheet} />
-
-        <ExperimentChart
-          samples={samples}
-          measurements={measurements}
-          results={results}
-        />
-
-        <ExperimentComments
-          experimentId={experiment.id}
-          comments={comments}
-          profiles={profiles}
-          results={results}
-          samples={samples}
-          measurements={measurements}
-          currentUserId={session.userId}
-          isAdmin={userRole === "admin"}
-        />
-
-        <UploadList uploads={uploads} />
-
-        <ExpectationDialog
-          experimentId={experiment.id}
-          samples={samples}
-          measurements={measurements}
-          expectations={expectations}
-          profiles={profiles}
-        />
-
-        <AddSamplesPanel experimentId={experiment.id} />
-
-        <AuditHistory logs={auditLogs} profiles={profiles} />
-      </div>
+      <ExperimentWorkspace
+        initialView={initialView}
+        experiment={experiment}
+        project={project}
+        samples={samples}
+        measurements={measurements}
+        results={results}
+        expectations={expectations}
+        uploads={uploads}
+        comments={comments}
+        latestSummary={latestSummary}
+        profiles={profiles}
+        auditLogs={auditLogs}
+        sheet={sheet}
+        aiEnabled={aiEnabled}
+        currentUserId={session.userId}
+        userRole={userRole}
+      />
     </AppShell>
   );
 }

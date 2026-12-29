@@ -1,15 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ArrowUpRight, MessageSquare, Trash2 } from "lucide-react";
 import type { Measurement, Profile, ResultRow, Sample } from "@/lib/db/types";
 import { formatIst } from "@/lib/domain/time";
 import { addComment, deleteComment } from "@/server/actions/comments";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Card,
   CardContent,
@@ -17,6 +15,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 
 export interface ExperimentCommentItem {
   id: string;
@@ -35,6 +37,7 @@ export function ExperimentComments({
   measurements,
   currentUserId,
   isAdmin,
+  onAnchorJump,
 }: {
   experimentId: string;
   comments: ExperimentCommentItem[];
@@ -44,10 +47,14 @@ export function ExperimentComments({
   measurements: Measurement[];
   currentUserId: string;
   isAdmin: boolean;
+  onAnchorJump?: (href: string) => void;
 }) {
   const router = useRouter();
   const [body, setBody] = useState("");
   const [resultId, setResultId] = useState("");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "experiment" | "result">(
+    "all"
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,6 +62,16 @@ export function ExperimentComments({
   const sampleMap = new Map(samples.map((s) => [s.id, s]));
   const measMap = new Map(measurements.map((m) => [m.id, m]));
   const resultMap = new Map(results.map((r) => [r.id, r]));
+
+  const filteredComments = useMemo(() => {
+    if (scopeFilter === "experiment") {
+      return comments.filter((c) => !c.result_id);
+    }
+    if (scopeFilter === "result") {
+      return comments.filter((c) => Boolean(c.result_id));
+    }
+    return comments;
+  }, [comments, scopeFilter]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -95,16 +112,41 @@ export function ExperimentComments({
 
   return (
     <Card id="comments">
-      <CardHeader>
-        <CardTitle>Comments ({comments.length})</CardTitle>
-        <CardDescription>
-          Discuss observations, flag explanations, or link notes to a specific confirmed result.
-        </CardDescription>
+      <CardHeader className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <CardTitle>Discussion ({comments.length})</CardTitle>
+            <CardDescription>
+              Collaborate with experiment-level lab notes or link comments directly to a confirmed result cell.
+            </CardDescription>
+          </div>
+          {comments.length > 0 ? (
+            <div className="w-full sm:w-48">
+              <Select
+                aria-label="Filter discussion comments"
+                value={scopeFilter}
+                onChange={(e) =>
+                  setScopeFilter(
+                    e.target.value as "all" | "experiment" | "result"
+                  )
+                }
+              >
+                <option value="all">All notes ({comments.length})</option>
+                <option value="experiment">Experiment-level only</option>
+                <option value="result">Result-linked only</option>
+              </Select>
+            </div>
+          ) : null}
+        </div>
       </CardHeader>
-      <CardContent className="space-y-4">
-        <form onSubmit={onSubmit} className="space-y-3">
+
+      <CardContent className="space-y-5">
+        <form
+          onSubmit={onSubmit}
+          className="space-y-3 rounded-lg border border-border bg-elevated/30 p-4"
+        >
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1 sm:col-span-2">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="comment-body">Add comment</Label>
               <Textarea
                 id="comment-body"
@@ -115,8 +157,8 @@ export function ExperimentComments({
                 placeholder="Note an observation, dilution check, or follow-up question..."
               />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="comment-result">Link to result (optional)</Label>
+            <div className="space-y-1.5">
+              <Label htmlFor="comment-result">Scope / link to result</Label>
               <Select
                 id="comment-result"
                 value={resultId}
@@ -140,55 +182,107 @@ export function ExperimentComments({
             </div>
           </div>
           {error ? (
-            <p className="text-sm text-destructive" role="alert">
+            <p
+              className="rounded-md border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-3 py-2 text-sm text-[var(--status-missing-fg)]"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}
-          <Button type="submit" size="sm" disabled={busy}>
-            {busy ? "Posting..." : "Post comment"}
-          </Button>
+          <div className="flex justify-end">
+            <Button type="submit" size="sm" disabled={busy}>
+              {busy ? "Posting..." : "Post comment"}
+            </Button>
+          </div>
         </form>
 
         {comments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No comments yet.</p>
+          <EmptyState
+            icon={<MessageSquare className="h-5 w-5" />}
+            title="No comments yet"
+            description="Start a thread above for general experiment notes or tie feedback to a specific measurement result."
+          />
+        ) : filteredComments.length === 0 ? (
+          <EmptyState
+            title="No comments match this filter"
+            action={
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setScopeFilter("all")}
+              >
+                Show all notes
+              </Button>
+            }
+          />
         ) : (
-          <div className="space-y-2">
-            {comments.map((c) => {
+          <div className="space-y-2.5">
+            {filteredComments.map((c) => {
               const author = c.author_id ? profileMap.get(c.author_id) : null;
               const linked = c.result_id ? resultMap.get(c.result_id) : null;
               const canDelete = c.author_id === currentUserId || isAdmin;
+              const cellHref = linked
+                ? `#cell-${linked.sample_id}-${linked.measurement_id}`
+                : null;
+
               return (
-                <div key={c.id} className="rounded-md border p-3 text-sm space-y-1">
+                <div
+                  key={c.id}
+                  className="space-y-2 rounded-md border border-border bg-card p-3.5 text-sm"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-foreground">
+                      <span className="font-semibold text-foreground">
                         {author?.name ?? "Lab member"}
                       </span>
-                      <span>{formatIst(c.created_at)}</span>
-                      {linked ? (
-                        <a
-                          href={`#cell-${linked.sample_id}-${linked.measurement_id}`}
-                          className="inline-flex items-center"
-                        >
-                          <Badge variant="outline">
-                            {sampleMap.get(linked.sample_id)?.label ?? "Sample"} &middot;{" "}
-                            {measMap.get(linked.measurement_id)?.name ?? "Result"}
-                          </Badge>
-                        </a>
-                      ) : null}
+                      <span className="font-scientific">
+                        {formatIst(c.created_at)}
+                      </span>
+                      {linked && cellHref ? (
+                        onAnchorJump ? (
+                          <button
+                            type="button"
+                            onClick={() => onAnchorJump(cellHref)}
+                            className="inline-flex items-center gap-1 rounded border border-border bg-elevated px-2 py-0.5 text-[11px] font-medium text-primary hover:border-primary/50"
+                          >
+                            <span className="font-scientific">
+                              {sampleMap.get(linked.sample_id)?.label ?? "Sample"}
+                            </span>
+                            <span>&middot;</span>
+                            <span>
+                              {measMap.get(linked.measurement_id)?.name ?? "Result"}
+                            </span>
+                            <ArrowUpRight className="h-3 w-3" />
+                          </button>
+                        ) : (
+                          <a href={cellHref} className="inline-flex items-center">
+                            <Badge variant="info">
+                              {sampleMap.get(linked.sample_id)?.label ?? "Sample"} &middot;{" "}
+                              {measMap.get(linked.measurement_id)?.name ?? "Result"}
+                            </Badge>
+                          </a>
+                        )
+                      ) : (
+                        <Badge variant="neutral">Experiment note</Badge>
+                      )}
                     </div>
+
                     {canDelete ? (
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => onDelete(c.id)}
-                        className="text-xs text-muted-foreground hover:text-destructive"
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                       >
-                        Delete
+                        <Trash2 className="h-3 w-3" />
+                        <span>Delete</span>
                       </button>
                     ) : null}
                   </div>
-                  <p className="whitespace-pre-wrap">{c.body}</p>
+                  <p className="whitespace-pre-wrap leading-relaxed text-foreground">
+                    {c.body}
+                  </p>
                 </div>
               );
             })}

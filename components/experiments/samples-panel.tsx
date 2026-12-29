@@ -4,10 +4,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { upsertSamples } from "@/server/actions/experiments";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function AddSamplesPanel({ experimentId }: { experimentId: string }) {
   const router = useRouter();
@@ -98,8 +98,14 @@ export function AddSamplesPanel({ experimentId }: { experimentId: string }) {
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle>Add or update samples</CardTitle>
+      <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
+        <div>
+          <CardTitle>Add or update samples</CardTitle>
+          <CardDescription>
+            Exact string labels such as <span className="font-scientific">4.1</span> and{" "}
+            <span className="font-scientific">4.10</span> are preserved verbatim.
+          </CardDescription>
+        </div>
         <div className="flex gap-2">
           <Button
             type="button"
@@ -183,12 +189,15 @@ export function AddSamplesPanel({ experimentId }: { experimentId: string }) {
         )}
 
         {error ? (
-          <p className="mt-3 text-sm text-destructive" role="alert">
+          <p
+            className="mt-3 rounded-md border border-[var(--status-missing-border)] bg-[var(--status-missing-bg)] px-3 py-2 text-sm text-[var(--status-missing-fg)]"
+            role="alert"
+          >
             {error}
           </p>
         ) : null}
         {message ? (
-          <p className="mt-3 text-sm text-emerald-700">{message}</p>
+          <p className="mt-3 text-sm text-[var(--status-done-fg)]">{message}</p>
         ) : null}
       </CardContent>
     </Card>

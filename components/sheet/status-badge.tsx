@@ -1,25 +1,51 @@
+import type { CSSProperties } from "react";
 import type { CellStatus } from "@/lib/domain/status";
 
-const STATUS_STYLE: Record<CellStatus, { label: string; className: string }> = {
+const STATUS_STYLE: Record<
+  CellStatus,
+  { label: string; style?: CSSProperties; className?: string }
+> = {
   done: {
     label: "Done",
-    className: "border-emerald-200 bg-emerald-50 text-emerald-800",
+    style: {
+      backgroundColor: "var(--status-done-bg)",
+      color: "var(--status-done-fg)",
+      borderColor: "var(--status-done-border)",
+    },
   },
   pending: {
     label: "Pending",
-    className: "border-amber-200 bg-amber-50 text-amber-800",
+    style: {
+      backgroundColor: "var(--status-pending-bg)",
+      color: "var(--status-pending-fg)",
+      borderColor: "var(--status-pending-border)",
+    },
   },
   missing: {
     label: "Missing",
-    className: "border-red-300 bg-red-50 text-red-800 font-semibold",
+    className: "font-semibold",
+    style: {
+      backgroundColor: "var(--status-missing-bg)",
+      color: "var(--status-missing-fg)",
+      borderColor: "var(--status-missing-border)",
+    },
   },
   flagged: {
     label: "Flagged",
-    className: "border-orange-300 bg-orange-50 text-orange-800 font-semibold",
+    className: "font-semibold",
+    style: {
+      backgroundColor: "var(--status-flagged-bg)",
+      color: "var(--status-flagged-fg)",
+      borderColor: "var(--status-flagged-border)",
+    },
   },
   not_needed: {
     label: "Not needed",
-    className: "border-slate-200 bg-slate-100 text-slate-600",
+    style: {
+      backgroundColor: "var(--status-neutral-bg)",
+      color: "var(--status-neutral-fg)",
+      borderColor: "var(--status-neutral-border)",
+    },
   },
   blank: {
     label: "Blank",
@@ -31,7 +57,8 @@ export function StatusBadge({ status }: { status: CellStatus }) {
   const cfg = STATUS_STYLE[status];
   return (
     <span
-      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] leading-none ${cfg.className}`}
+      style={cfg.style}
+      className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] leading-none ${cfg.className ?? ""}`}
     >
       {cfg.label}
     </span>
