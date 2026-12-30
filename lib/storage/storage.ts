@@ -25,6 +25,13 @@ export const ALLOWED_MIME_PREFIXES_OR_TYPES = new Set([
   "",
 ]);
 
+// Browsers on Windows/macOS often map .arw (and .tsv/.csv) using OS MIME aliases such as image/arw
+const EXTENSION_ALLOWED_MIME_TYPES: Record<string, Set<string>> = {
+  ".arw": new Set(["image/arw", "image/x-sony-arw"]),
+  ".csv": new Set(["application/csv"]),
+  ".tsv": new Set(["text/tsv"]),
+};
+
 export interface StorageProvider {
   signedUpload(path: string): Promise<{ url: string; token: string; path: string }>;
   signedRead(
@@ -83,7 +90,8 @@ export function validateUploadInput(input: {
   }
 
   const mime = (input.mime ?? "").trim().toLowerCase();
-  if (mime && !ALLOWED_MIME_PREFIXES_OR_TYPES.has(mime)) {
+  const extAllowed = EXTENSION_ALLOWED_MIME_TYPES[ext]?.has(mime) ?? false;
+  if (mime && !ALLOWED_MIME_PREFIXES_OR_TYPES.has(mime) && !extAllowed) {
     return { ok: false, error: `Unsupported MIME type "${mime}".` };
   }
 

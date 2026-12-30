@@ -83,6 +83,29 @@ describe("Phase 4 upload validation (5 MB limit, types, filenames)", () => {
       }).ok
     ).toBe(false);
 
+    // Browsers frequently report .arw files as image/arw or image/x-sony-arw
+    expect(
+      validateUploadInput({
+        filename: "RawData012768.arw",
+        mime: "image/arw",
+        sizeBytes: 21700,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateUploadInput({
+        filename: "RawData012768.arw",
+        mime: "image/x-sony-arw",
+        sizeBytes: 21700,
+      }).ok
+    ).toBe(true);
+    expect(
+      validateUploadInput({
+        filename: "photo.png",
+        mime: "image/arw",
+        sizeBytes: 1000,
+      }).ok
+    ).toBe(false);
+
     expect(buildUploadStoragePath("exp-1", "up-1", "run 1.csv")).toBe(
       "experiments/exp-1/up-1/run 1.csv"
     );
