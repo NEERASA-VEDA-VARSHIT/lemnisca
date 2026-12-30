@@ -254,15 +254,24 @@ describe("Phase 4 CSV and XLSX exports", () => {
     expect(cellVal.hyperlink).toBe("https://lab.example.com/review/up-123");
   });
 
-  it("allows editing and adding calibrated reading rows in ReviewPanel even when parsed items are empty (e.g. .arw)", () => {
-    const src = readFileSync(
+  it("allows editing, adding calibrated reading rows, and 1-click file-only confirmation in ReviewPanel & UploadList", () => {
+    const reviewSrc = readFileSync(
       path.resolve(process.cwd(), "components/review/review-panel.tsx"),
       "utf8"
     );
-    expect(src).toContain("canEditRows");
-    expect(src).toContain("makeBlankRow");
-    expect(src).toContain("+ Add row");
-    expect(src).toContain("confirmUploadSuggestions");
-    expect(src).toContain("unitInput");
+    expect(reviewSrc).toContain("canEditRows");
+    expect(reviewSrc).toContain("makeBlankRow");
+    expect(reviewSrc).toContain("+ Add row");
+    expect(reviewSrc).toContain("confirmUploadSuggestions");
+    expect(reviewSrc).toContain("confirmUploadFileOnly");
+    expect(reviewSrc).toContain("Confirm file (no values)");
+    expect(reviewSrc).toContain("unitInput");
+
+    const uploadListSrc = readFileSync(
+      path.resolve(process.cwd(), "components/upload/upload-list.tsx"),
+      "utf8"
+    );
+    expect(uploadListSrc).toContain("confirmUploadFileOnly");
+    expect(uploadListSrc).toContain("Confirm file");
   });
 });

@@ -14,6 +14,7 @@ import type {
 import { finalValue } from "@/lib/domain/dilution";
 import { formatIst } from "@/lib/domain/time";
 import {
+  confirmUploadFileOnly,
   confirmUploadSuggestions,
   finalizeUpload,
   getOriginalDownloadUrl,
@@ -207,6 +208,23 @@ export function ReviewPanel({
     }
   }
 
+  async function handleConfirmFileOnly() {
+    setError(null);
+    setMessage(null);
+    setBusy(true);
+    try {
+      const res = await confirmUploadFileOnly({ uploadId: upload.id });
+      if (!res.ok) {
+        setError(res.error ?? "Could not confirm upload");
+        return;
+      }
+      setMessage("File marked confirmed.");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function updateRow(idx: number, patch: Partial<EditableRow>) {
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
   }
@@ -371,6 +389,16 @@ export function ReviewPanel({
                   {suggestion?.payload.kind === "ai_extracted"
                     ? "Retry AI extraction"
                     : "Run AI extraction"}
+                </Button>
+              ) : null}
+              {canEditRows ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  onClick={handleConfirmFileOnly}
+                >
+                  Confirm file (no values)
                 </Button>
               ) : null}
               {!isConfirmed && upload.state !== "unsorted" ? (
@@ -573,37 +601,55 @@ export function ReviewPanel({
 
       {isConfirmed ? (
         <Card>
-          <CardHeader>
-            <CardTitle>Confirmed results from this upload ({confirmedResults.length})</CardTitle>
+          <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle>
+                {confirmedResults.length > 0
+                  ? `Confirmed results from this upload (${confirmedResults.length})`
+                  : "Upload confirmed (provenance file)"}
+              </CardTitle>
+              {confirmedResults.length === 0 ? (
+                <CardDescription>
+                  Original file reviewed and marked confirmed with no numeric sheet values attached.
+                </CardDescription>
+              ) : null}
+            </div>
+            <Button asChild size="sm" variant="outline">
+              <Link href={`/experiments/${upload.experiment_id}?view=files`}>
+                Back to experiment files
+              </Link>
+            </Button>
           </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Sample</TableHead>
-                  <TableHead>Measurement</TableHead>
-                  <TableHead>Confirmed value</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {confirmedResults.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell className="font-mono">
-                      {sampleMap.get(r.sample_id)?.label ?? r.sample_id}
-                    </TableCell>
-                    <TableCell>
-                      {measMap.get(r.measurement_id)?.name ?? r.measurement_id}
-                    </TableCell>
-                    <TableCell className="font-medium">
-                      {r.value !== null
-                        ? `${r.value} ${r.unit ?? ""}`
-                        : r.value_text ?? "—"}
-                    </TableCell>
+          {confirmedResults.length > 0 ? (
+            <CardContent>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Sample</TableHead>
+                    <TableHead>Measurement</TableHead>
+                    <TableHead>Confirmed value</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
+                </TableHeader>
+                <TableBody>
+                  {confirmedResults.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="font-mono">
+                        {sampleMap.get(r.sample_id)?.label ?? r.sample_id}
+                      </TableCell>
+                      <TableCell>
+                        {measMap.get(r.measurement_id)?.name ?? r.measurement_id}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {r.value !== null
+                          ? `${r.value} ${r.unit ?? ""}`
+                          : r.value_text ?? "—"}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          ) : null}
         </Card>
       ) : canEditRows ? (
         <Card>
@@ -612,11 +658,19 @@ export function ReviewPanel({
               <CardTitle>Review &amp; enter results ({rows.length})</CardTitle>
               <CardDescription>
                 {payload?.items && payload.items.length > 0
-                  ? "Edit any sample, measurement, reading, dilution, or unit before clicking Confirm. Nothing is saved to results until confirmed."
-                  : "No rows were auto-extracted from this file. Enter or add calibrated readings below and click Confirm to link them to this upload."}
+                  ? "Edit any field below and click Confirm values, or confirm the file without adding sheet values."
+                  : "Optional: enter calibrated readings below and click Confirm values, or click Confirm file (no values) to mark this raw file confirmed immediately."}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={handleConfirmFileOnly}
+              >
+                Confirm file (no values)
+              </Button>
               <Button
                 type="button"
                 variant="outline"
@@ -630,7 +684,7 @@ export function ReviewPanel({
                 disabled={busy || rows.length === 0}
                 onClick={handleConfirm}
               >
-                {busy ? "Confirming..." : "Confirm selected rows"}
+                {busy ? "Confirming..." : "Confirm values"}
               </Button>
             </div>
           </CardHeader>
@@ -721,17 +775,17 @@ export function ReviewPanel({
                           ))}
                         </Select>
                       </TableCell>
-                      <TableCell className="w-28">
+                      <TableCell className="min-w-28">
                         <Input
                           aria-label={`Raw value for ${r.sourceLocation}`}
-                          placeholder="Value"
+                          placeholder="Enter value"
                           value={r.readingInput}
                           onChange={(e) =>
                             updateRow(idx, { readingInput: e.target.value })
                           }
                         />
                       </TableCell>
-                      <TableCell className="w-20">
+                      <TableCell className="min-w-20">
                         <Input
                           aria-label={`Dilution for ${r.sourceLocation}`}
                           type="number"
@@ -743,7 +797,7 @@ export function ReviewPanel({
                           }
                         />
                       </TableCell>
-                      <TableCell className="w-24">
+                      <TableCell className="min-w-24">
                         <Input
                           aria-label={`Unit for ${r.sourceLocation}`}
                           placeholder="Unit"
@@ -761,7 +815,7 @@ export function ReviewPanel({
                       <TableCell className="max-w-44 text-xs text-[var(--status-pending-fg)]">
                         {r.warnings.length > 0 ? r.warnings.join("; ") : "—"}
                       </TableCell>
-                      <TableCell className="w-32">
+                      <TableCell className="min-w-32">
                         <div className="flex items-center gap-1.5">
                           <Select
                             aria-label={`Decision for ${r.sourceLocation}`}
@@ -772,7 +826,7 @@ export function ReviewPanel({
                               })
                             }
                           >
-                            <option value="confirm">Confirm</option>
+                            <option value="confirm">Include</option>
                             <option value="skip">Skip</option>
                           </Select>
                           {r.isManual && rows.length > 1 ? (

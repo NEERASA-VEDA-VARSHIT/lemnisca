@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Check,
   Download,
   ExternalLink,
   FolderOpen,
@@ -12,7 +13,11 @@ import {
 } from "lucide-react";
 import type { Profile, UploadRow, UploadState } from "@/lib/db/types";
 import { formatIst } from "@/lib/domain/time";
-import { finalizeUpload, getOriginalDownloadUrl } from "@/server/actions/uploads";
+import {
+  confirmUploadFileOnly,
+  finalizeUpload,
+  getOriginalDownloadUrl,
+} from "@/server/actions/uploads";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -108,6 +113,20 @@ export function UploadList({
       const res = await finalizeUpload({ uploadId });
       if (!res.ok) {
         setError(res.error ?? "Retry failed");
+      }
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleConfirmFile(uploadId: string) {
+    setError(null);
+    setBusyId(uploadId);
+    try {
+      const res = await confirmUploadFileOnly({ uploadId });
+      if (!res.ok) {
+        setError(res.error ?? "Failed to confirm file");
       }
       router.refresh();
     } finally {
@@ -239,6 +258,19 @@ export function UploadList({
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex flex-wrap justify-end gap-2">
+                          {u.filename.toLowerCase().endsWith(".arw") &&
+                          (u.state === "needs_review" || u.state === "unsorted") ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busyId === u.id}
+                              onClick={() => handleConfirmFile(u.id)}
+                              title="Mark raw chromatogram confirmed without adding sheet values"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              <span>Confirm file</span>
+                            </Button>
+                          ) : null}
                           <Button asChild size="sm" variant="outline">
                             <Link href={`/review/${u.id}`}>
                               <ExternalLink className="h-3.5 w-3.5" />

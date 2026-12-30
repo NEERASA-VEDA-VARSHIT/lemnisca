@@ -453,6 +453,43 @@ export async function markUploadUnsorted(input: {
   return { ok: true };
 }
 
+export async function confirmUploadFileOnly(input: {
+  uploadId: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  await requireSession();
+  const parsed = z.object({ uploadId: z.string().uuid() }).safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Invalid upload ID" };
+
+  const supabase = await createSupabaseServerClient();
+  const { data: upload } = await supabase
+    .from("uploads")
+    .select("id, experiment_id, state")
+    .eq("id", parsed.data.uploadId)
+    .maybeSingle<Pick<UploadRow, "id" | "experiment_id" | "state">>();
+
+  if (!upload) return { ok: false, error: "Upload not found." };
+  if (upload.state === "uploading") {
+    return { ok: false, error: "Upload transfer has not finished yet." };
+  }
+  if (upload.state === "confirmed") {
+    return { ok: true };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { error } = await admin
+    .from("uploads")
+    .update({ state: "confirmed", error: null })
+    .eq("id", upload.id);
+
+  if (error) return { ok: false, error: error.message };
+
+  revalidatePath(`/experiments/${upload.experiment_id}`);
+  revalidatePath(`/review/${upload.id}`);
+  revalidatePath("/projects");
+  revalidatePath("/");
+  return { ok: true };
+}
+
 export async function getOriginalDownloadUrl(input: {
   uploadId: string;
 }): Promise<{ ok: boolean; url?: string; error?: string }> {
