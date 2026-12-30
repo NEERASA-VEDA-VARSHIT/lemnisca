@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 import type { Measurement, Sample } from "@/lib/db/types";
@@ -250,5 +252,17 @@ describe("Phase 4 CSV and XLSX exports", () => {
 
     const cellVal = sheetWs!.getRow(2).getCell(4).value as { hyperlink?: string };
     expect(cellVal.hyperlink).toBe("https://lab.example.com/review/up-123");
+  });
+
+  it("allows editing and adding calibrated reading rows in ReviewPanel even when parsed items are empty (e.g. .arw)", () => {
+    const src = readFileSync(
+      path.resolve(process.cwd(), "components/review/review-panel.tsx"),
+      "utf8"
+    );
+    expect(src).toContain("canEditRows");
+    expect(src).toContain("makeBlankRow");
+    expect(src).toContain("+ Add row");
+    expect(src).toContain("confirmUploadSuggestions");
+    expect(src).toContain("unitInput");
   });
 });

@@ -47,6 +47,30 @@ interface EditableRow extends SuggestionItemPayload {
   dilutionInput: string;
   unitInput: string;
   noteInput: string;
+  isManual?: boolean;
+}
+
+function makeBlankRow(rowIndex: number): EditableRow {
+  return {
+    rowIndex,
+    sourceLocation: `Manual entry #${rowIndex}`,
+    extractedSampleLabel: null,
+    extractedMeasurement: null,
+    rawValue: null,
+    valueText: null,
+    dilution: 1,
+    unit: null,
+    note: null,
+    proposedSampleId: null,
+    proposedMeasurementId: null,
+    warnings: [],
+    decision: "confirm",
+    readingInput: "",
+    dilutionInput: "1",
+    unitInput: "",
+    noteInput: "",
+    isManual: true,
+  };
 }
 
 export function ReviewPanel({
@@ -83,16 +107,23 @@ export function ReviewPanel({
     noteCol: payload?.mapping?.noteCol ?? null,
   });
 
-  const [rows, setRows] = useState<EditableRow[]>(() =>
-    (payload?.items ?? []).map((item) => ({
-      ...item,
-      readingInput:
-        item.rawValue !== null ? String(item.rawValue) : item.valueText ?? "",
-      dilutionInput: String(item.dilution ?? 1),
-      unitInput: item.unit ?? "",
-      noteInput: item.note ?? "",
-    }))
-  );
+  const isConfirmed = upload.state === "confirmed";
+  const canEditRows = !isConfirmed && upload.state !== "uploading";
+
+  const [rows, setRows] = useState<EditableRow[]>(() => {
+    const existing = payload?.items ?? [];
+    if (existing.length > 0) {
+      return existing.map((item) => ({
+        ...item,
+        readingInput:
+          item.rawValue !== null ? String(item.rawValue) : item.valueText ?? "",
+        dilutionInput: String(item.dilution ?? 1),
+        unitInput: item.unit ?? "",
+        noteInput: item.note ?? "",
+      }));
+    }
+    return canEditRows ? [makeBlankRow(1)] : [];
+  });
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -180,6 +211,18 @@ export function ReviewPanel({
     setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
   }
 
+  function handleAddRow() {
+    setRows((prev) => {
+      const nextIndex =
+        prev.reduce((max, r) => Math.max(max, r.rowIndex), 0) + 1;
+      return [...prev, makeBlankRow(nextIndex)];
+    });
+  }
+
+  function handleRemoveRow(idx: number) {
+    setRows((prev) => prev.filter((_, i) => i !== idx));
+  }
+
   async function handleConfirm() {
     setError(null);
     setMessage(null);
@@ -242,7 +285,7 @@ export function ReviewPanel({
     }
   }
 
-  const isConfirmed = upload.state === "confirmed";
+  // isConfirmed is computed above for initial editable rows
 
   return (
     <div className="space-y-6">
@@ -562,18 +605,34 @@ export function ReviewPanel({
             </Table>
           </CardContent>
         </Card>
-      ) : rows.length > 0 ? (
+      ) : canEditRows ? (
         <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-2">
+          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <CardTitle>Review suggestions ({rows.length})</CardTitle>
+              <CardTitle>Review &amp; enter results ({rows.length})</CardTitle>
               <CardDescription>
-                Nothing is written to results until you verify sample/measurement mappings and click Confirm.
+                {payload?.items && payload.items.length > 0
+                  ? "Edit any sample, measurement, reading, dilution, or unit before clicking Confirm. Nothing is saved to results until confirmed."
+                  : "No rows were auto-extracted from this file. Enter or add calibrated readings below and click Confirm to link them to this upload."}
               </CardDescription>
             </div>
-            <Button type="button" disabled={busy} onClick={handleConfirm}>
-              {busy ? "Confirming..." : "Confirm selected rows"}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={handleAddRow}
+              >
+                + Add row
+              </Button>
+              <Button
+                type="button"
+                disabled={busy || rows.length === 0}
+                onClick={handleConfirm}
+              >
+                {busy ? "Confirming..." : "Confirm selected rows"}
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
             <Table>
@@ -584,6 +643,7 @@ export function ReviewPanel({
                   <TableHead>Measurement</TableHead>
                   <TableHead>Raw</TableHead>
                   <TableHead>Dilution</TableHead>
+                  <TableHead>Unit</TableHead>
                   <TableHead>Final</TableHead>
                   <TableHead>Warnings</TableHead>
                   <TableHead>Action</TableHead>
@@ -597,7 +657,7 @@ export function ReviewPanel({
                   const dil = Number(r.dilutionInput) > 0 ? Number(r.dilutionInput) : 1;
                   const fin = finalValue(num, dil);
                   return (
-                    <TableRow key={r.rowIndex}>
+                    <TableRow key={`${r.rowIndex}-${idx}`}>
                       <TableCell className="text-xs text-muted-foreground">
                         <div>{r.sourceLocation}</div>
                         {r.evidence ? (
@@ -638,10 +698,18 @@ export function ReviewPanel({
                         <Select
                           value={r.proposedMeasurementId ?? ""}
                           onChange={(e) => {
-                            const m = measMap.get(e.target.value);
+                            const prevMeas = r.proposedMeasurementId
+                              ? measMap.get(r.proposedMeasurementId)
+                              : null;
+                            const nextMeas = measMap.get(e.target.value);
+                            const prevDefault = prevMeas?.unit ?? "";
+                            const shouldSyncUnit =
+                              !r.unitInput || r.unitInput === prevDefault;
                             updateRow(idx, {
                               proposedMeasurementId: e.target.value || null,
-                              unitInput: r.unitInput || m?.unit || "",
+                              unitInput: shouldSyncUnit
+                                ? nextMeas?.unit ?? ""
+                                : r.unitInput,
                             });
                           }}
                         >
@@ -655,6 +723,8 @@ export function ReviewPanel({
                       </TableCell>
                       <TableCell className="w-28">
                         <Input
+                          aria-label={`Raw value for ${r.sourceLocation}`}
+                          placeholder="Value"
                           value={r.readingInput}
                           onChange={(e) =>
                             updateRow(idx, { readingInput: e.target.value })
@@ -663,6 +733,7 @@ export function ReviewPanel({
                       </TableCell>
                       <TableCell className="w-20">
                         <Input
+                          aria-label={`Dilution for ${r.sourceLocation}`}
                           type="number"
                           step="any"
                           min="0.0001"
@@ -672,26 +743,50 @@ export function ReviewPanel({
                           }
                         />
                       </TableCell>
+                      <TableCell className="w-24">
+                        <Input
+                          aria-label={`Unit for ${r.sourceLocation}`}
+                          placeholder="Unit"
+                          value={r.unitInput}
+                          onChange={(e) =>
+                            updateRow(idx, { unitInput: e.target.value })
+                          }
+                        />
+                      </TableCell>
                       <TableCell className="whitespace-nowrap text-xs font-medium">
                         {fin !== null
                           ? `${fin} ${r.unitInput}`
                           : r.readingInput || "—"}
                       </TableCell>
-                      <TableCell className="max-w-44 text-xs text-amber-800">
+                      <TableCell className="max-w-44 text-xs text-[var(--status-pending-fg)]">
                         {r.warnings.length > 0 ? r.warnings.join("; ") : "—"}
                       </TableCell>
-                      <TableCell className="w-28">
-                        <Select
-                          value={r.decision}
-                          onChange={(e) =>
-                            updateRow(idx, {
-                              decision: e.target.value as "confirm" | "skip",
-                            })
-                          }
-                        >
-                          <option value="confirm">Confirm</option>
-                          <option value="skip">Skip</option>
-                        </Select>
+                      <TableCell className="w-32">
+                        <div className="flex items-center gap-1.5">
+                          <Select
+                            aria-label={`Decision for ${r.sourceLocation}`}
+                            value={r.decision}
+                            onChange={(e) =>
+                              updateRow(idx, {
+                                decision: e.target.value as "confirm" | "skip",
+                              })
+                            }
+                          >
+                            <option value="confirm">Confirm</option>
+                            <option value="skip">Skip</option>
+                          </Select>
+                          {r.isManual && rows.length > 1 ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleRemoveRow(idx)}
+                              aria-label={`Remove ${r.sourceLocation}`}
+                            >
+                              ×
+                            </Button>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   );

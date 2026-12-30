@@ -59,6 +59,7 @@ export default async function ReviewUploadPage({
         </header>
 
         <ReviewPanel
+          key={`${upload.state}:${suggestion?.id ?? "none"}`}
           upload={upload}
           samples={samples}
           measurements={measurements}
